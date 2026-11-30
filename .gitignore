@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+*.pyc
+.env
+.history/
+*.lck
+# Board data does not belong in this repository.
+*.kicad_pcb
+*.kicad_pro
+*.kicad_prl
+*.kicad_sch
+*.kicad_dru

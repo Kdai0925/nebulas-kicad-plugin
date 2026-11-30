@@ -1,0 +1,92 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "studio.vibeengineering.regionconnect",
+  "name": "Vibe Engineering Routing",
+  "description": "Topological string routing from Vibe Engineering Studio: connect selected pins, or route the whole board with vias.",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.9"
+  },
+  "actions": [
+    {
+      "identifier": "connect_regions",
+      "name": "部品間を束で接続",
+      "description": "出発側の部品・パッドを選択し、続いて到着側を選択して、共通するネットを束で配線します。",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "connect_regions.py",
+      "icons-light": [
+        "icons/connect-light.png"
+      ],
+      "icons-dark": [
+        "icons/connect-dark.png"
+      ]
+    },
+    {
+      "identifier": "auto_route",
+      "name": "全体を自動配線",
+      "description": "未配線のネットを全部（部品やパッドを選んでいればそのネットだけ）トポロジカル方式で配線します。層の選択とビアでの迂回も行います。",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "auto_route.py",
+      "icons-light": [
+        "icons/route-light.png"
+      ],
+      "icons-dark": [
+        "icons/route-dark.png"
+      ]
+    },
+    {
+      "identifier": "optimize_pins",
+      "name": "ピンを最適化",
+      "description": "束が交差しないように、マイコンのピンとモーターのチャネル・極性を、部品カタログで許される範囲で付け替えます（アプリから出力した基板）。配線のあるピンは動かしません。",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "optimize_pins.py",
+      "icons-light": [
+        "icons/pins-light.png"
+      ],
+      "icons-dark": [
+        "icons/pins-dark.png"
+      ]
+    },
+    {
+      "identifier": "drag_toggle",
+      "name": "ドラッグで飛び越え（オン/オフ）",
+      "description": "オンの間、KiCad のドラッグ（衝突を強調表示）で線を障害物の向こうへ置くと、置いた側で障害物を避けて配線し直します。もう一度押すとオフ。",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "drag_toggle.py",
+      "icons-light": [
+        "icons/hop-light.png"
+      ],
+      "icons-dark": [
+        "icons/hop-dark.png"
+      ]
+    },
+    {
+      "identifier": "assistant",
+      "name": "AIアシスタント",
+      "description": "PCBエディターの横に会話ウィンドウを開き、開いている基板について質問したり、配線・ベタ・診断などを言葉で頼めます（OpenAI APIキーが必要）。",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "assistant.py",
+      "icons-light": [
+        "icons/assistant-light.png"
+      ],
+      "icons-dark": [
+        "icons/assistant-dark.png"
+      ]
+    }
+  ]
+}

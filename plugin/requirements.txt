@@ -1,0 +1,2 @@
+# Official KiCad IPC bindings, the same range as server/pcb-ipc-requirements.txt.
+kicad-python>=0.6.0,<0.9.0
