@@ -1,8 +1,8 @@
 {
   "$schema": "https://go.kicad.org/api/schemas/v1",
   "identifier": "studio.vibeengineering.regionconnect",
-  "name": "Vibe Engineering Routing",
-  "description": "Topological string routing from Vibe Engineering Studio: connect selected pins, or route the whole board with vias.",
+  "name": "Nebulas Routing",
+  "description": "Topological string routing from Nebulas: connect selected pins, or route the whole board with vias.",
   "runtime": {
     "type": "python",
     "min_version": "3.9"

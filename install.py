@@ -47,7 +47,7 @@ def node_version() -> str | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Install the Vibe Engineering Routing plugin into KiCad.")
+    parser = argparse.ArgumentParser(description="Install the Nebulas Routing plugin into KiCad.")
     parser.add_argument("--kicad-version", help="KiCad version folder such as 9.0 or 10.0 (default: newest found)")
     args = parser.parse_args()
 

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from board_service import invoke
 
 server = FastMCP(
-    "Vibe Engineering KiCad",
+    "Nebulas KiCad",
     instructions="KiCad 10 PCB editor must be running with IPC enabled. Start with get_board_summary. "
     "When the user asks to wire, route, or connect components (for example 'U1とJ3を配線して' or 'ADSとJ3をつないで'), "
     "use route_connections directly. Choose the routing method internally; never require the user to say 'bundle', "
