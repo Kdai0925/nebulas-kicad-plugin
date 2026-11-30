@@ -36746,7 +36746,8 @@ function kicadBoardToLayout(board, options) {
             id: "main",
             symbol: "KiCad:Board",
             footprint: libraryId,
-            mountType: templates.some((t) => t.drillMm > 0) ? "through_hole" : "surface_mount",
+            // A surface-mount part with thermal vias in its pad (such as the ESP32-WROOM modules) has both kinds.
+            mountType: templates.every((t) => t.drillMm > 0) ? "through_hole" : templates.some((t) => t.drillMm > 0) ? "mixed" : "surface_mount",
             // KiCad's own board decides where copper may go; the courtyard is not an obstacle here.
             routingUnderBody: { policy: "BOTH_SIDES", evidence: "KiCad board: routed by KiCad's own rules" },
             customFootprint: {
