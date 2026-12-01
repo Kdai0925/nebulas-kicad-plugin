@@ -17,8 +17,8 @@ from typing import Any, Iterator
 
 from kipy import KiCad
 from kipy.board import BoardLayer
-from kipy.board_types import FootprintInstance, Net, Pad, Track, Via
-from kipy.geometry import Vector2
+from kipy.board_types import FootprintInstance, Net, Pad, Track, Via, Zone, ZoneConnectionStyle
+from kipy.geometry import PolygonWithHoles, PolyLine, PolyLineNode, Vector2
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 ROUTER = PLUGIN_DIR / "dist" / "region-connect.mjs"
@@ -141,8 +141,26 @@ def changed_footprints(board: Any, nets: dict[str, Any], changes: list[dict[str,
     return list(touched.values())
 
 
+def new_zone(value: dict[str, Any], net: Any) -> Any:
+    """A pour the router's plan made, set as the app exports its planes: its clearance and width, pads connected solid."""
+    outline = PolyLine()
+    for point in value["points"]:
+        outline.append(PolyLineNode.from_xy(point["xNm"], point["yNm"]))
+    outline.closed = True
+    polygon = PolygonWithHoles()
+    polygon.outline = outline
+    zone = Zone()
+    zone.net = net
+    zone.layers = [layer_value(layer) for layer in value["layers"]]
+    zone.outline = polygon
+    zone.clearance = value["clearanceNm"]
+    zone.min_thickness = value["minThicknessNm"]
+    zone.connection.zone_connection = ZoneConnectionStyle.ZCS_FULL
+    return zone
+
+
 def apply_copper(board: Any, result: dict[str, Any], undo_label: str = "範囲で囲って接続", remove: list[Any] | None = None) -> list[Any]:
-    """Adds the router's tracks (one KiCad segment per leg) and vias, with any pad net changes of the pin plan, as one undo
+    """Adds the router's tracks (one KiCad segment per leg), vias and planes (then filled), with any pad net changes of the pin plan, as one undo
     step (with the items in remove taken out in the same step); returns the new items."""
     nets = {str(item.name): item for item in board.get_nets()}
     footprints = changed_footprints(board, nets, result.get("padNetChanges", []))
@@ -164,6 +182,8 @@ def apply_copper(board: Any, result: dict[str, Any], undo_label: str = "範囲�
         via.diameter = value["diameterNm"]
         via.drill_diameter = value["drillNm"]
         items.append(via)
+    zones = result.get("zones") or []
+    items.extend(new_zone(value, nets[value["netName"]]) for value in zones)
     if not items and not footprints:
         return []
     commit = board.begin_commit()
@@ -177,4 +197,9 @@ def apply_copper(board: Any, result: dict[str, Any], undo_label: str = "範囲�
     except BaseException:
         board.drop_commit(commit)
         raise
+    if zones:
+        try:
+            board.refill_zones(block=True, max_poll_seconds=60.0)
+        except Exception as error:  # noqa: BLE001 - the copper is in KiCad already; only the fill is missing
+            result["message"] = f"{result.get('message', '')}\nベタを塗れませんでした（{error}）。KiCadで B キーを押して塗ってください。"
     return list(created)
