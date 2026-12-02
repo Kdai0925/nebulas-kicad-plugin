@@ -1,186 +1,188 @@
-# Nebulas KiCad プラグイン：トポロジカル配線
+# Nebulas KiCad Plugin: Topological Routing
 
-アプリの束計画付きトポロジカル配線を、KiCad 10のIPC APIから使えるようにしたものです。
-ビルド済みの配線プログラムを同梱した配布用リポジトリです。TypeScriptのソースは含みません。
+English | [日本語](README.ja.md)
 
-Claudeなどから操作するローカルMCP接続は [MCP接続ガイド](mcp/README.md) を参照してください。
+This plugin brings the Nebulas app's topological routing, with bundle planning, to KiCad 10 through its IPC API.
+This is the distribution repository. It includes the prebuilt routing program, but not its TypeScript source.
 
-ツールバーに5つのボタンが出ます。
+To control KiCad from Claude or another client through a local MCP connection, see the [MCP connection guide](mcp/README.md).
 
-| ボタン | 動き |
+The plugin adds five toolbar buttons. Its buttons, windows and messages are in Japanese; this guide gives each Japanese label with its meaning.
+
+| Button | What it does |
 |---|---|
-| 部品間を束で接続 | 案内ウィンドウで出発側、到着側の順に部品・パッドを選択し、共通するネットを束で配線します |
-| ピンを最適化 | 束が交差しないように、マイコンのピンとモーターのチャネル・極性を付け替えます（アプリから出力した基板）。配線はしません。配線のあるピンは動かしません |
-| AIアシスタント | チャット用のウィンドウを開き、基板について質問したり、上の機能を言葉で頼めます（下の「AIアシスタント」） |
-| 全体を自動配線 | 未配線のネットを全部配線します。部品やパッドを選んでいれば、それにつながるネットだけを配線します。束の計画、層の選択、ビアでの迂回と反対の面への落とし込みも行います |
-| ドラッグで飛び越え（オン/オフ） | KiCadでドラッグした配線を、配置先で障害物を避けて配線し直す機能を切り替えます |
+| **部品間を束で接続** (Connect parts as a bundle) | Select parts or pads in a guide window, first on the start side and then on the destination side. The nets they share are routed as a bundle |
+| **ピンを最適化** (Optimize pins) | Reassigns microcontroller pins and motor channels and polarity so that bundles do not cross (boards exported from the app). It does not route anything, and pins that already have tracks are not moved |
+| **AIアシスタント** (AI assistant) | Opens a chat window where you can ask about the board or request the features above in your own words (see "AI assistant" below) |
+| **全体を自動配線** (Route the whole board) | Routes every unrouted net. If parts or pads are selected, it routes only the nets connected to them. It also plans bundles, chooses layers, and uses vias to go around obstacles or drop to the other side |
+| **ドラッグで飛び越え（オン/オフ）** (Hop over by dragging, on/off) | Turns on or off rerouting of a track dragged in KiCad, so that it avoids obstacles where you drop it |
 
-## 使い方（部品間を束で接続）
+## Connecting parts as a bundle
 
-1. ツールバーの「部品間を束で接続」を押します
-2. KiCadで出発側の部品またはパッドをクリック・範囲選択し、案内ウィンドウの「出発を確定」を押します
-3. 選択が解除されるので、KiCadで到着側を選択し、案内ウィンドウの「束で配線」を押します
-4. 両側で同じネットにつながるピンを接続します。複数のネットは1つの束で配線し、1ネットだけなら単線を配線します。束として引けない場合は理由を表示します。追加した配線は選択され、1回の「元に戻す」で取り消せます
+1. Click **部品間を束で接続** on the toolbar
+2. In KiCad, click or box-select the parts or pads on the start side, then click **出発を確定** (Confirm start) in the guide window
+3. The selection is cleared. Select the destination side in KiCad, then click **束で配線** (Route as a bundle) in the guide window
+4. Pins on the same net on both sides are connected. Several nets are routed as one bundle, and a single net as a single track. If they cannot be routed as a bundle, the reason is shown. The new tracks are selected, and one Undo removes them
 
-選択中はKiCadをそのまま操作でき、案内ウィンドウは最前面に残ります。「戻る」で出発側からやり直し、「キャンセル」で基板を変更せず終了します。記憶した選択は今回の操作中だけ保持します。旧2ボタンから更新する場合は、KiCadを再起動してツールバーを読み直してください。
+You can keep using KiCad while selecting; the guide window stays on top. **戻る** (Back) starts again from the start side, and **キャンセル** (Cancel) exits without changing the board. The selection is remembered only for the current operation. If you are updating from the older version with two buttons, restart KiCad to reload the toolbar.
 
-結果は画面のダイアログに出ます（macOS）。ほかのOSでダイアログが出せないときは、一時フォルダの `ves-region-connect.log` に書きます。
+Results appear in a dialog (macOS). On other systems, if a dialog cannot be shown, they are written to `ves-region-connect.log` in the temporary folder.
 
-範囲接続・全体配線・ピン最適化の実行中は、動くバーと経過秒数を別ウィンドウに表示します。完了・失敗時に自動で閉じ、結果のダイアログを表示します。macOSでは標準のCocoaを使用するため、ローディング表示にwxPythonの追加インストールは不要です。バーは処理中を示し、完了率は表しません。
+While connecting a selection, routing the board or optimizing pins, a separate window shows a moving bar and the elapsed seconds. It closes when the work finishes or fails, and the result dialog appears. On macOS the progress window uses the built-in Cocoa, so it does not need wxPython to be installed separately. The bar shows that work is in progress, not how much is complete.
 
-## 使い方（全体を自動配線）
+## Routing the whole board
 
-1. 全部を配線するときは何も選ばずに、一部だけのときはその部品かパッドを選んで「全体を自動配線」を押す
-2. 数十秒〜数分待つと結果のダイアログが出ます（配線した本数、打ったビアの数、配線しきれなかったネット）。追加した配線は選択された状態になり、1回の「元に戻す」で取り消せます
+1. To route everything, select nothing. To route only part of the board, select its parts or pads. Then click **全体を自動配線**
+2. After a few tens of seconds to several minutes, a dialog shows the result: the number of connections routed, the number of vias added, and the nets that could not be fully routed. The new tracks are selected, and one Undo removes them
 
-- KiCadで既につながっているネットは飛ばします
-- ゾーン（ベタ）のあるネット（GNDなど）は、ゾーンに任せて配線しません
-- 配線のない基板全体の配線では、GNDなどのベタがなければ、アプリと同じ規則でベタを作ってから配線します（KiCadにある既存のベタは変えません）
-- ネット名から電源（3V3、VCC、+5V など）とGNDを推定し、電源は表面を優先して配線します
-- **アプリから出力した未配線基板を選択なしで全体配線**すると、ウェブの「現在の配置で配線」と同じ処理をローカルで実行します。ピン順評価、束計画、配線、候補の再試行、出口形状・接続グラフ・KiCad DRCによる判定まで共通です。部品の位置はKiCadの現在の状態を使います。回路は基板と部品カタログから復元するため、ウェブの元回路だけにある制約は引き継がれません
-- 共通処理では、KiCad 10の `kicad-cli` で生成した候補を検証します。DRCを実行できない場合やDRCエラーがある場合は基板を変更しません。未接続の残った結果は件数と採用条件未達を表示したうえで編集用に追加します。ウェブのDesign State更新と製造検証は別工程です
-- 選択配線や既存銅箔がある基板は、KiCadの既存銅箔を保持したまま同じエンジンで配線します。このときパッドのネット割り当ては固定します
-- 部品カタログの規則で電気的に許される付け替え（マイコンの信号を同じ働きのピンへ移す、モーターのチャネルと極性を入れ替える）は、確認せずに最初から行います。付け替えたパッドは結果のダイアログに一覧で出ます。パッドのネットも基板上で書き換わるので、回路図とファームウェアのピン定義を付け替えに合わせて直してください
-- **KiCadで作成した基板**では、パッドの一番多い U 部品をマイコンとみなして束を作ります。どのピンを入れ替えてよいか分からないので、ピンは付け替えません
-- 部品はアプリの部品IDで照合し、未登録のIDでもKiCadのフットプリントIDに一致するカタログ定義が1つあればそれを使います。一致する定義がない場合や複数ある場合は、基板全体をKiCadの実際のパッド・ネット・内部共通端子から読み込んで配線します。カタログ未登録だけを理由に中止せず、この場合のピン割当てはKiCadのまま保持します。
+- Nets already connected in KiCad are skipped
+- Nets with a zone (copper pour), such as GND, are left to the zone and not routed
+- When routing a whole board that has no tracks, if there is no pour for nets such as GND, the plugin creates one using the app's rules before routing. Existing KiCad zones are not changed
+- Power nets (such as 3V3, VCC and +5V) and GND are inferred from net names. Power nets prefer the front layer
+- **Routing the whole of an unrouted board exported from the app, with nothing selected,** runs locally the same process as "Route with the current placement" (現在の配置で配線) in the web app. Pin assignment evaluation, bundle planning, routing, candidate retries, and the checks of exit shapes, the connection graph and KiCad DRC are all shared. Part positions come from the board's current state in KiCad. The circuit is reconstructed from the board and the part catalog, so constraints found only in the web app's original circuit are not carried over
+- The shared process checks the generated candidates with KiCad 10's `kicad-cli`. If DRC cannot run or reports errors, the board is not changed. If connections remain unrouted, the result is added for editing, with the number remaining and a note that it does not meet the acceptance criteria. Updating the web app's Design State and manufacturing verification are separate steps
+- When routing a selection, or a board that already has copper, the same engine keeps the existing KiCad copper. Pad net assignments are fixed in this case
+- Reassignments that the part catalog's rules allow electrically are made from the start without asking for confirmation: moving microcontroller signals to pins with the same function, and swapping motor channels and polarity. The result dialog lists the reassigned pads. Pad nets also change on the board, so update the schematic and the firmware pin definitions to match
+- For **boards created in KiCad**, the U part with the most pads is treated as the microcontroller when planning bundles. Pins are not reassigned, because the plugin cannot know which ones may be swapped
+- Parts are matched by the app's part ID. If that ID is not registered but exactly one catalog definition matches the KiCad footprint ID, that definition is used. If none or more than one matches, the whole board is routed using KiCad's actual pads, nets and internally connected terminals. Routing does not stop just because a part is missing from the catalog. In this case, the pin assignments stay as they are in KiCad
 
-## AIアシスタント
+## AI assistant
 
-ボタンを押すと、KiCad と同じ部品（KiCad 同梱の wxPython）で作ったチャット用のウィンドウが、PCB エディターの横に開きます。KiCad の画面の中に組み込む口はプラグインの仕組みにないため、別のウィンドウです。もう一度押すと、開いているウィンドウを手前に出します。
-「なぜ MOTOR_6V が引けないの？」「U1とJ3を配線して」「ピンを最適化して全体を配線して」のように頼むと、AI（OpenAI、既定は gpt-4o-mini）がプラグインの機能を道具として使って答え、操作します。配線方式や「束」の指定は不要です。操作は KiCad の ⌘Z で元に戻せます。
+The button opens a chat window beside the PCB editor, built with the wxPython included with KiCad. It is a separate window because KiCad plugins cannot add a panel inside the editor. Click the button again to bring the open window to the front.
+Ask, for example, "Why can't MOTOR_6V be routed?", "Route U1 to J3" or "Optimize the pins and route the whole board". The AI (OpenAI, gpt-4o-mini by default) uses the plugin's features as tools to answer or carry out your request. You do not need to specify a routing method or mention bundles. Use ⌘Z in KiCad to undo its operations.
 
-- APIキーは環境変数 `OPENAI_API_KEY`、または `~/.config/ves-config.json` に `{"openai_api_key": "...", "model": "gpt-4o-mini"}` の形で置きます（Dock から起動した KiCad には、シェルの環境変数が届かないことがあります）
-- APIキーはログにも画面にも出しません。会話の内容はウィンドウの中だけにあり、ディスクに保存しません
-- ウィンドウは、ボタンを押したときの KiCad につながります。KiCad を再起動したら、ウィンドウを閉じてもう一度ボタンを押してください
+- Set the API key in the `OPENAI_API_KEY` environment variable, or put `{"openai_api_key": "...", "model": "gpt-4o-mini"}` in `~/.config/ves-kicad-plugin/config.json`. KiCad may not receive your shell's environment variables when started from the Dock
+- The API key is never shown on screen or written to logs. The conversation exists only in the window and is not saved to disk
+- The window connects to the KiCad session in which you clicked the button. After restarting KiCad, close the window and click the button again
 
-AIが使える道具は次のとおりです。基板を変える道具は、どれも1回の ⌘Z で戻せます。
+The AI can use the following tools. Each tool that changes the board can be undone with a single ⌘Z.
 
-### 調べる（基板は変えない）
+### Inspect (does not change the board)
 
-| 道具 | 内容 |
+| Tool | Description |
 |---|---|
-| `get_board_summary` | 部品・ネット・各ネットのつながりと線幅・既存の配線 |
-| `measure_board` | つながったネット数・未接続のネット・配線長・ビア数（ネットを指定するとネットごとにも） |
-| `list_tracks` | 線の区間とビアを id つきで返す（ネット・層・範囲で絞れる） |
-| `probe_passage` | 2点を結ぶ直線の通り道に、配線器と同じ網目で線が何本通るか（狭いところの幅と本数、横切る障害物） |
-| `explain_unrouted` | 試しに全体を配線し、配線しきれない枝とその理由を返す |
-| `run_drc` | KiCad の DRC（`kicad-cli pcb drc`）を、編集中の基板（保存前でも）にかける。プロジェクトの規則（`.kicad_pro`・`.kicad_dru`）を使い、違反と未接続を種類・位置つきで返す。ネットで絞れる。部品ライブラリの警告は既定で件数だけ。KiCad の画面のマーカーは更新しない |
+| `get_board_summary` | Parts, nets, each net's connections and track width, and existing routing |
+| `measure_board` | Number of connected nets, unconnected nets, track length and number of vias. Also reports per-net values when nets are specified |
+| `list_tracks` | Track segments and vias with their ids, optionally filtered by net, layer or area |
+| `probe_passage` | How many tracks fit along a straight line between two points, using the same mesh as the router (the width and capacity of narrow places, and the obstacles crossed) |
+| `explain_unrouted` | Makes a trial run of the whole board and returns the branches that cannot be routed, with the reasons |
+| `run_drc` | Runs KiCad DRC (`kicad-cli pcb drc`) on the board being edited, even before it is saved. Uses the project rules (`.kicad_pro` and `.kicad_dru`) and returns violations and unconnected items with their types and positions. Results can be filtered by net. By default, part library warnings are only counted. Markers in the KiCad editor are not updated |
 
-### 配線する
+### Route
 
-| 道具 | 内容 |
+| Tool | Description |
 |---|---|
-| `connect_regions` | 部品・部品群の間にある同じネットの接続を配線する。配線方法は内部で自動決定 |
-| `route_board` | 未配線のネットを配線する（部品を指定するとそれにつながるネットだけ）。ピンの付け替えも行う |
-| `optimize_pins` | 配線はせず、束が交差しないようにマイコンのピンとモーターのチャネル・極性を付け替える |
-| `reroute_nets` | 指定したネットの今の配線を外して配線器で引き直す。順番（order）・層（layers）・通る点（waypoints）を指示できる。引けなかったネットは元のまま |
+| `connect_regions` | Routes connections on the same net between parts or groups of parts. The routing method is chosen automatically |
+| `route_board` | Routes unrouted nets, or only those connected to the specified parts. Also reassigns pins |
+| `optimize_pins` | Without routing, reassigns microcontroller pins and motor channels and polarity so that bundles do not cross |
+| `reroute_nets` | Removes the current routing of the specified nets and routes them again. You can specify the order (`order`), layers (`layers`) and points to pass through (`waypoints`). Nets that cannot be routed are left as they were |
 
-### 司令塔（自動配線で残った問題を、配線器に指示して直す。アシスタントと MCP で共通）
+### Conductor (guides the router to fix problems left by automatic routing; shared by the assistant and MCP)
 
-| 道具 | 内容 |
+| Tool | Description |
 |---|---|
-| `assess_routing` | 基板を変えずに、未接続のネットとノイズ（役割の上で離すべきネットどうしが、必要な間隔より近く並走している長さ・最も近い位置）を数値で返す。`explain` を付けると未接続のネットを試しに配線し、引けなかった枝ごとに「そのネットをどければ通れる」ネットを返す |
-| `conduct_routing` | 指示（外して引き直すネット・配線するネット・順番・層・通る位置・ネットの役割と根拠）で配線器を動かす。前後を同じ尺度（未接続→間隔不足の並走→ビア→配線長）で比べ、良くなったときだけ反映し、KiCad DRC のエラーが増えたら元に戻す |
+| `assess_routing` | Without changing the board, returns numerical results for unconnected nets and noise: the length over which nets that should be kept apart because of their roles run in parallel closer than required, and where they are closest. With `explain`, it also tries to route the unconnected nets and, for each branch that fails, returns the nets that would have to move to make way for it |
+| `conduct_routing` | Runs the router with instructions: nets to remove and reroute, nets to route, their order, layers, positions to pass through, and net roles with the reasons for them. It compares before and after on the same scale (unconnected items → parallel runs with too little spacing → vias → track length) and applies the result only if it is better. If KiCad DRC errors increase, the change is undone |
 
-ネットの役割（クロック・アナログ・モーターなど）は AI が根拠つきで伝え、離すべき間隔はシステムが役割から決めます（3Wルール、`ir/netSeparation.ts`）。AI が間隔を狭めることはできません。ノイズの評価は配線の並走だけで、ベタの切れ目（帰路）はまだ測りません。
+The AI provides net roles (such as clock, analog or motor) with its reasons, and the system determines the required spacing from those roles (the 3W rule, `ir/netSeparation.ts`). The AI cannot reduce the spacing. Noise is assessed only from parallel tracks; gaps in copper pours (return paths) are not measured yet.
 
-### 細かい直し（AIが直接行う操作）
+### Fine adjustments (made directly by the AI)
 
-| 道具 | 内容 |
+| Tool | Description |
 |---|---|
-| `move_part` | 部品を動かす・回す（絶対位置・ずらす量・回す角度）。ロックされた部品は動かさない。つながっていた配線は残るので、続けて `reroute_nets` で引き直す |
-| `remove_routing` | 指定したネット（または部品につながるネット）の配線とビアを消す |
-| `remove_tracks` | 線の区間・ビアを1つずつ消す（`list_tracks` の id か範囲で指定） |
-| `route_path` | 座標を指定して1つのネットを引く。点ごとに層を変えるとそこにビアを打つ |
-| `set_track_width` | 指定したネットの線幅を変える |
-| `add_via` | 位置を指定してビアを打つ（径と穴は既存のビアに合わせる） |
-| `apply_candidate` | 直前の視覚診断の改善候補（例 `P1a`）を、システムが計算したとおりに実行する（引き直しは候補の経路、移動・回転は部品） |
+| `move_part` | Moves or rotates a part (absolute position, offset or rotation angle). Locked parts are not moved. Connected tracks stay in place, so reroute them afterwards with `reroute_nets` |
+| `remove_routing` | Deletes the tracks and vias of the specified nets, or of the nets connected to the specified parts |
+| `remove_tracks` | Deletes individual track segments or vias, specified by `list_tracks` ids or by area |
+| `route_path` | Routes one net through the specified coordinates. A via is added wherever the layer changes between points |
+| `set_track_width` | Changes the track width of the specified nets |
+| `add_via` | Adds a via at the specified position, with the diameter and drill size of existing vias |
+| `apply_candidate` | Applies an improvement candidate from the latest visual diagnosis (for example, `P1a`) exactly as calculated by the system: the candidate path for rerouting, or the part for a move or rotation |
 
-`route_path`・`set_track_width`・`add_via`・`apply_candidate`（引き直しの候補）は、**基板を変える前にクリアランスを確かめます**。
+`route_path`, `set_track_width`, `add_via` and `apply_candidate` (for rerouting candidates) **check clearances before changing the board**.
 
-- 新しい銅箔（線・ビア）を、今の基板（置き換える古い配線を除く）に加えた形で、配線器と同じ形状の検査にかけます。相手は別のネットのパッドとその穴・線・ビア、穴、禁止領域（ルールエリア・部品の銅箔）、基板の端です。同じネットの銅箔は相手にしません（ネットタイの部品の銅箔は、つながるネットの線なら触れてよいものとして扱います）
-- 距離はプロジェクトの規則（`.kicad_pro`）で決めます：Default のクリアランスと各ネットのネットクラス（割り当て、無ければパターン）のクリアランス（どちらも最小クリアランスより小さくしない）、銅箔と基板の端の最小距離。プロジェクトファイルが読めないときは配線器の既定の値を使い、そのことを結果に書きます
-- 足りないところがあると**基板は変えず**、近づきすぎる場所・相手・今の距離・必要な距離を返します。アシスタントはそれを見て点・線幅・位置を選び直します。確かめられないとき（形状を読めない基板など）も変えません
-- 部品の移動・回転（`move_part`、移動・回転の候補）は銅箔を足さないので、この検査はしません。そのネットは `reroute_nets` で引き直します（配線器がクリアランスを守ります）
-- この検査はベタの塗り直しなどを含みません。最終確認は `run_drc` で行います
+- New copper (tracks and vias) is combined with the current board, excluding any old tracks being replaced, and put through the same geometry check as the router uses. It is checked against pads on other nets and their holes, tracks and vias on other nets, holes, keepouts (rule areas and the copper of parts), and the board edge. Copper on the same net is not checked. Tracks on the nets joined by a net-tie part may touch that part's copper
+- Required distances come from the project rules (`.kicad_pro`): the Default clearance, the clearance of each net's net class (by assignment or, if there is none, by pattern), and the minimum distance from copper to the board edge. Neither clearance can be less than the minimum clearance. If the project file cannot be read, the router's defaults are used and the result says so
+- If there is not enough space, **the board is not changed**. The tool returns each place that is too close, what it is too close to, and the current and required distances. The assistant uses this to choose different points, widths or positions. The board also stays unchanged if the check cannot be made, for example when the board's geometry cannot be read
+- Moving or rotating a part (`move_part`, or a move or rotation candidate) adds no copper, so this check is not used. Reroute its nets with `reroute_nets`; the router maintains the clearances
+- This check does not cover operations such as refilling zones. Use `run_drc` for the final check
 
-指定した点が別のネットのパッドに触れると KiCad が線のネットを付け替えるので、そのときは失敗として知らせます（上の検査で先に断られるのがふつうです）。kicad-cli が見つからないときは環境変数 `VES_KICAD_CLI` にパスを設定してください。
+If a specified point touches a pad on another net, KiCad changes the track's net, so the tool reports a failure. Normally, the check above refuses the operation first. If `kicad-cli` cannot be found, set its path in the `VES_KICAD_CLI` environment variable.
 
-### ベタ（銅のゾーン）
+### Copper pours (zones)
 
-| 道具 | 内容 |
+| Tool | Description |
 |---|---|
-| `list_zones` | ベタの一覧（id・ネット・層・優先度・塗り済みか・範囲） |
-| `add_zone` | ネットのベタを1つの層に置いて塗る（範囲を省略すると基板全体） |
-| `remove_zones` | ベタを消す（id かネットで指定、層で絞れる） |
-| `refill_zones` | すべてのベタを塗り直す |
+| `list_zones` | Lists zones with their id, net, layer, priority, fill status and area |
+| `add_zone` | Adds and fills a zone for a net on one layer. If no area is specified, it covers the whole board |
+| `remove_zones` | Deletes zones specified by id or net, optionally filtered by layer |
+| `refill_zones` | Refills all zones |
 
-### 試して比べる
+### Try and compare
 
-| 道具 | 内容 |
+| Tool | Description |
 |---|---|
-| `save_snapshot` | 今の配線・ビア・ピンの割り当てを名前を付けて保存し、その数値を返す |
-| `compare_snapshots` | 保存した2つの状態（または今の基板）を、未接続→ビア数→配線長の順で比べる |
-| `restore_snapshot` | 配線・ビア・ピンの割り当てを保存した状態に戻す（部品の位置は戻さない） |
+| `save_snapshot` | Saves the current tracks, vias and pin assignments under a name and returns their measurements |
+| `compare_snapshots` | Compares two saved states, or a saved state with the current board, by unconnected items → number of vias → track length |
+| `restore_snapshot` | Restores the saved tracks, vias and pin assignments. Part positions are not restored |
 
-### 視覚診断
+### Visual diagnosis
 
-「配線に問題はない？」「どう直すとよい？」と聞くと、アシスタントが道具 `diagnose_board` で基板を画像にして調べます。アプリの視覚診断（オントロジーと規則）をコピーしたもので、基板は変えません（提案だけです）。
+If you ask "Are there any problems with the routing?" or "How should it be improved?", the assistant uses the `diagnose_board` tool to examine an image of the board. This is a copy of the app's visual diagnosis (its ontology and rules). It only makes suggestions and does not change the board.
 
-- **improve（既定）**：注意点（迂回・輪・二重区間・段差・狭い通路・束の両端のピンの不一致）と改善候補（引き直しの経路、動かせる部品の移動）はシステムが見つけます。画像のAIは、全体図と注意点ごとの拡大図を見て、採る候補と直す順番を選ぶだけです。答えはオントロジーと規則で検査し、`ACCEPTED`／`REJECTED` を付けます
-- **free**：画像から問題を自由に洗い出します（同じく検査付き）
-- 画像のAIは OpenAI の gpt-5.2（Responses API、store false）。環境変数 `VES_VISION_MODEL` で変えられます。1回に1〜数分かかります
-- 描いた画像は一時フォルダ（`ves-vision-…`）に残り、ウィンドウに場所が出ます
+- **improve (default)**: The system finds points to check (detours, loops, duplicate segments, jogs, narrow passages, and pins that do not match at the two ends of a bundle) and improvement candidates (rerouting paths, and moves for parts that can be moved). The vision AI looks at the whole board and a close-up of each point, and only chooses which candidates to use and in what order. The ontology and rules check its answer and mark it `ACCEPTED` or `REJECTED`
+- **free**: The AI looks for any problems it can see in the image. Its answer is checked in the same way
+- The vision AI is OpenAI's gpt-5.2 (Responses API, store false). You can change it with the `VES_VISION_MODEL` environment variable. Each run takes from one to several minutes
+- The images remain in a temporary folder (`ves-vision-…`), and its location is shown in the window
 
-## 導入
+## Installation
 
-ビルド済みの配線プログラム（`plugin/dist/region-connect.mjs`）を同梱しているので、npm やビルドは不要です。必要なのは KiCad 9 以降と Node.js 18 以降です。
+The prebuilt routing program (`plugin/dist/region-connect.mjs`) is included, so you do not need npm or a build step. You need KiCad 9 or later and Node.js 18 or later.
 
-1. 導入スクリプトを実行します（Python 3。見つかった一番新しい KiCad の版のフォルダへ入れます）
+1. Run the installer with Python 3. It installs the plugin into the folder of the newest KiCad version it finds
 
    ```sh
    python3 install.py
    ```
 
-   Windows では `py install.py`。版を選ぶときは `--kicad-version 9.0` を付けます。スクリプトを使わずに、`plugin` フォルダを KiCad のプラグインフォルダへ `studio.vibeengineering.regionconnect` という名前でコピーしても同じです
+   On Windows, use `py install.py`. Add `--kicad-version 9.0` to choose a version. Instead of using the installer, you can copy the `plugin` folder into KiCad's plugin folder and name it `studio.vibeengineering.regionconnect`
 
-   | OS | プラグインフォルダ |
+   | OS | Plugin folder |
    |---|---|
-   | macOS | `~/Documents/KiCad/<版>/plugins` |
-   | Windows | `C:\Users\<ユーザー名>\Documents\KiCad\<版>\plugins` |
-   | Linux | `~/.local/share/KiCad/<版>/plugins` |
+   | macOS | `~/Documents/KiCad/<version>/plugins` |
+   | Windows | `C:\Users\<user name>\Documents\KiCad\<version>\plugins` |
+   | Linux | `~/.local/share/KiCad/<version>/plugins` |
 
-2. KiCadの「設定 → プラグイン」で「KiCad API を有効にする」をオンにして、KiCadを再起動します
-3. Python環境はKiCadが `plugin/requirements.txt`（kicad-python）から自動で作ります。作り終わるとツールバーにボタンが出ます
+2. In KiCad, go to Preferences → Plugins, turn on "Enable KiCad API", and restart KiCad
+3. KiCad automatically creates the Python environment from `plugin/requirements.txt` (kicad-python). The buttons appear on the toolbar when it is ready
 
-- Node.js が見つからないときは環境変数 `VES_NODE` に node のパスを設定してください
-- 配線する範囲は、選んだパッドの周り15 mmです（環境変数 `VES_MARGIN_MM` で変えられます）
+- If Node.js cannot be found, set the path to `node` in the `VES_NODE` environment variable
+- Routing covers the area within 15 mm of the selected pads. You can change this with the `VES_MARGIN_MM` environment variable
 
-## 構成
+## Files
 
-| ファイル | 役割 |
+| File | Purpose |
 |---|---|
-| `plugin/plugin.json` | KiCadのIPCプラグイン定義（5つのアクション） |
-| `plugin/connect_regions.py` / `auto_route.py` / `optimize_pins.py` / `assistant.py` | 各アクション。選択を読み、配線プログラムを呼び、結果を1回の取り消し単位で基板に追加する |
-| `plugin/selection_window_wx.py` / `selection_window.py` | KiCadを操作しながら出発側・到着側を選べる段階式の案内ウィンドウ（macOSはKiCad付属wxPython、Windows/LinuxはTk） |
-| `plugin/region_connect_common.py` | 選択の読み取り、記憶した選択の保存、Nodeの呼び出し、配線とビアの追加 |
-| `plugin/assistant_core.py`, `assistant_window.py` | AIアシスタントの中身（道具の一覧と呼び出し、会話）とチャット用のウィンドウ |
-| `plugin/board_edit.py`, `board_items.py`, `snapshots.py` | AIが基板を直接変える道具（移動・配線・線幅・ビア・候補の実行、ベタ・線の一覧と削除、状態の保存と比較） |
-| `plugin/rasterize-vision-svg.py` | 視覚診断の画像化（KiCad 同梱の Python の Pillow） |
-| `plugin/dist/region-connect.mjs` | ビルド済みの配線プログラム |
+| `plugin/plugin.json` | KiCad IPC plugin definition (five actions) |
+| `plugin/connect_regions.py` / `auto_route.py` / `optimize_pins.py` / `assistant.py` | The actions. They read the selection, run the routing program and add the result to the board as one undo step |
+| `plugin/selection_window_wx.py` / `selection_window.py` | Step-by-step guide window for choosing the start and destination while using KiCad (KiCad's wxPython on macOS, Tk on Windows and Linux) |
+| `plugin/region_connect_common.py` | Reads selections, stores the remembered selection, runs Node, and adds tracks, vias and copper pours |
+| `plugin/assistant_core.py`, `assistant_window.py` | The AI assistant (its tool list, tool calls and conversation) and its chat window |
+| `plugin/board_edit.py`, `board_items.py`, `snapshots.py` | Tools the AI uses to change the board directly (moving, routing, track widths, vias and applying candidates), list and delete zones and tracks, and save and compare states |
+| `plugin/rasterize-vision-svg.py` | Creates images for visual diagnosis (Pillow in the Python included with KiCad) |
+| `plugin/dist/region-connect.mjs` | Prebuilt routing program |
 
-## 今の制限
+## Current limitations
 
-- 範囲で囲って接続で配線するのは、選んだパッドの周りの範囲だけです。基板外形はその外接矩形として扱い、切り欠きは考えていません
-- 電源・GNDの枝と束の帯には、反対の面へ落とすビアを使いません（電流と束を考えたビアの計画が別に要るため。アプリと同じ扱い）
-- 束の帯は、まとめて引けないときに1本ずつにばらしません（「束は帯で平行に」の方針）
-- KiCad基板の変換では、対象範囲内の銅箔パッドを持つフットプリントを最大64個扱います。超過時は部品を省かずに処理を中止します。全体配線の入口では装飾も含めたフットプリント総数が最大64個です。標準KiCad基板では障害物用のネット1つを除き最大127ネットを扱います
-- フットプリント内の塗りつぶし銅箔ポリゴン（線幅0）は、元の層で配線とビアの障害物として扱います。たとえば、ジャンパーの銅箔と個別のパッドネットをそのまま保持します。その他のフットプリント銅箔形状を含む基板は変換を中止します
-- 表裏2層だけで配線します。内層の銅箔は障害物に含めていません
-- ゾーン（ベタ）は障害物に含めていません。配線した後にKiCadでゾーンを再充填してください。取付穴とKiCadのルールエリア（禁止領域）は避けます
-- 「部品間を束で接続」はKiCad IPCから各ネットの有効なネットクラスを読み、線幅・クリアランス・ビア径・ドリル径を引き継ぎます。取得APIのない旧バインディングでは従来の既定値を使います。他の入口の扱いはそれぞれの設定に従います
-- 複数の物理端子列を持つ部品では、選択した接続先を保持したまま端子列ごとに束を計画します。束の一部だけを採用することはありません
+- Connecting a selection routes only within the area around the selected pads. The board outline is treated as its bounding rectangle, without cutouts
+- Power and GND branches and bundle ribbons do not use vias to drop to the other side. As in the app, this would need separate via planning that takes current and bundles into account
+- If a bundle ribbon cannot be routed as a whole, it is not split into individual tracks, because bundles are always routed as parallel ribbons
+- When converting a KiCad board, up to 64 footprints with copper pads in the target area are supported. If there are more, processing stops rather than leaving parts out. Whole-board routing accepts up to 64 footprints in total, including decorative ones. Standard KiCad boards support up to 127 nets, not counting one net used for obstacles
+- Filled copper polygons in footprints (line width 0) are treated as obstacles to tracks and vias on their original layer. For example, a jumper's copper and the separate nets of its pads are kept as they are. Boards with other copper shapes in footprints are not converted
+- Only the front and back layers are used for routing. Copper on inner layers is not treated as an obstacle
+- Zones (copper pours) are not treated as obstacles. Refill the zones in KiCad after routing. Mounting holes and KiCad rule areas (keepouts) are avoided
+- **部品間を束で接続** reads each net's effective net class through KiCad IPC and uses its track width, clearance, via diameter and drill size. Older bindings that cannot provide this information use the previous defaults. Other features use their own settings
+- For parts with several physical rows of terminals, a bundle is planned for each row while keeping the selected connections. A bundle is never applied only in part
 
-## ライセンス
+## License
 
-プラグイン本体は [MIT License](LICENSE) です。配線プログラムに含まれるライブラリのライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
+The plugin is released under the [MIT License](LICENSE). The licenses of libraries included in the routing program are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

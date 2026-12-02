@@ -2,7 +2,7 @@
   "$schema": "https://go.kicad.org/api/schemas/v1",
   "identifier": "studio.vibeengineering.regionconnect",
   "name": "Nebulas Routing",
-  "description": "Topological string routing from Nebulas: connect selected pins, or route the whole board with vias.",
+  "description": "Topological string routing from Nebulas: connect selected pins, or route the whole board with vias. / Nebulasのトポロジカル配線：選択したピンの接続や、ビアを使った基板全体の配線ができます。",
   "runtime": {
     "type": "python",
     "min_version": "3.9"
@@ -11,7 +11,7 @@
     {
       "identifier": "connect_regions",
       "name": "部品間を束で接続",
-      "description": "出発側の部品・パッドを選択し、続いて到着側を選択して、共通するネットを束で配線します。",
+      "description": "Select parts or pads on the start side, then on the destination side, to route the nets they share as a bundle. / 出発側の部品・パッドを選択し、続いて到着側を選択して、共通するネットを束で配線します。",
       "show-button": true,
       "scopes": [
         "pcb"
@@ -27,7 +27,7 @@
     {
       "identifier": "auto_route",
       "name": "全体を自動配線",
-      "description": "未配線のネットを全部（部品やパッドを選んでいればそのネットだけ）トポロジカル方式で配線します。層の選択とビアでの迂回も行います。",
+      "description": "Routes all unrouted nets (or only the nets of the selected parts or pads) with topological routing, choosing layers and using vias to go around obstacles. / 未配線のネットを全部（部品やパッドを選んでいればそのネットだけ）トポロジカル方式で配線します。層の選択とビアでの迂回も行います。",
       "show-button": true,
       "scopes": [
         "pcb"
@@ -43,7 +43,7 @@
     {
       "identifier": "optimize_pins",
       "name": "ピンを最適化",
-      "description": "束が交差しないように、マイコンのピンとモーターのチャネル・極性を、部品カタログで許される範囲で付け替えます（アプリから出力した基板）。配線のあるピンは動かしません。",
+      "description": "Reassigns microcontroller pins and motor channels and polarity, as the part catalog allows, so that bundles do not cross (boards exported from the app). Pins with tracks are not moved. / 束が交差しないように、マイコンのピンとモーターのチャネル・極性を、部品カタログで許される範囲で付け替えます（アプリから出力した基板）。配線のあるピンは動かしません。",
       "show-button": true,
       "scopes": [
         "pcb"
@@ -59,7 +59,7 @@
     {
       "identifier": "drag_toggle",
       "name": "ドラッグで飛び越え（オン/オフ）",
-      "description": "オンの間、KiCad のドラッグ（衝突を強調表示）で線を障害物の向こうへ置くと、置いた側で障害物を避けて配線し直します。もう一度押すとオフ。",
+      "description": "When on, dragging a track past an obstacle in KiCad (highlight collisions mode) reroutes it around obstacles on the side where you drop it. Click again to turn it off. / オンの間、KiCad のドラッグ（衝突を強調表示）で線を障害物の向こうへ置くと、置いた側で障害物を避けて配線し直します。もう一度押すとオフ。",
       "show-button": true,
       "scopes": [
         "pcb"
@@ -75,7 +75,7 @@
     {
       "identifier": "assistant",
       "name": "AIアシスタント",
-      "description": "PCBエディターの横に会話ウィンドウを開き、開いている基板について質問したり、配線・ベタ・診断などを言葉で頼めます（OpenAI APIキーが必要）。",
+      "description": "Opens a chat window beside the PCB editor to ask about the open board or request routing, copper pours, diagnosis and more (requires an OpenAI API key). / PCBエディターの横に会話ウィンドウを開き、開いている基板について質問したり、配線・ベタ・診断などを言葉で頼めます（OpenAI APIキーが必要）。",
       "show-button": true,
       "scopes": [
         "pcb"
