@@ -9934,8 +9934,9 @@ function validateCustomFootprint(v) {
       "drillSlot",
       "shape",
       "copperOutline",
-      "cornerRadiusMm"
-    ]) || !padNumber(p.number) || !coordinate(p.xMm) || !coordinate(p.yMm) || !positive(p.sizeXmm) || !positive(p.sizeYmm) || !coordinate(p.drillMm) || p.drillMm < 0 || p.drillMm >= Math.min(p.sizeXmm, p.sizeYmm) || p.copperOutline !== void 0 && (p.shape === "oval" || !validCopperOutline(p.copperOutline)) || p.cornerRadiusMm !== void 0 && (p.shape !== "rect" || p.copperOutline !== void 0 || !positive(p.cornerRadiusMm) || p.cornerRadiusMm > Math.min(p.sizeXmm, p.sizeYmm) / 2) || p.drillSlot !== void 0 && (!record2(p.drillSlot) || unknownKeys(p.drillSlot, ["sizeXmm", "sizeYmm"]) || !positive(p.drillSlot.sizeXmm) || !positive(p.drillSlot.sizeYmm) || p.drillMm !== Math.min(p.drillSlot.sizeXmm, p.drillSlot.sizeYmm) || p.drillSlot.sizeXmm >= p.sizeXmm || p.drillSlot.sizeYmm >= p.sizeYmm) || !["circle", "oval", "rect"].includes(String(p.shape)) || p.shape === "circle" && p.sizeXmm !== p.sizeYmm)
+      "cornerRadiusMm",
+      "oppositeSide"
+    ]) || p.oppositeSide !== void 0 && (p.oppositeSide !== true || p.drillMm !== 0) || !padNumber(p.number) || !coordinate(p.xMm) || !coordinate(p.yMm) || !positive(p.sizeXmm) || !positive(p.sizeYmm) || !coordinate(p.drillMm) || p.drillMm < 0 || p.drillMm >= Math.min(p.sizeXmm, p.sizeYmm) || p.copperOutline !== void 0 && (p.shape === "oval" || !validCopperOutline(p.copperOutline)) || p.cornerRadiusMm !== void 0 && (p.shape !== "rect" || p.copperOutline !== void 0 || !positive(p.cornerRadiusMm) || p.cornerRadiusMm > Math.min(p.sizeXmm, p.sizeYmm) / 2) || p.drillSlot !== void 0 && (!record2(p.drillSlot) || unknownKeys(p.drillSlot, ["sizeXmm", "sizeYmm"]) || !positive(p.drillSlot.sizeXmm) || !positive(p.drillSlot.sizeYmm) || p.drillMm !== Math.min(p.drillSlot.sizeXmm, p.drillSlot.sizeYmm) || p.drillSlot.sizeXmm >= p.sizeXmm || p.drillSlot.sizeYmm >= p.sizeYmm) || !["circle", "oval", "rect"].includes(String(p.shape)) || p.shape === "circle" && p.sizeXmm !== p.sizeYmm)
       errors.push("Invalid pad number, shape, coordinates, size or hole.");
     if (record2(p) && padNumber(p.number)) {
       if (numbers.has(p.number)) errors.push(`Duplicate pad number: ${p.number}`);
@@ -10979,7 +10980,7 @@ function serializeFootprintLibraryAsset(template, target = "10.0") {
       ...throughHole ? [
         pad.drillSlot ? sx("drill", sym("oval"), num(pad.drillSlot.sizeXmm), num(pad.drillSlot.sizeYmm)) : sx("drill", num(pad.drillMm)),
         sx("layers", str("*.Cu"), str("*.Mask"))
-      ] : [sx("layers", str("F.Cu"), str("F.Paste"), str("F.Mask"))],
+      ] : pad.oppositeSide ? [sx("layers", str("B.Cu"), str("B.Paste"), str("B.Mask"))] : [sx("layers", str("F.Cu"), str("F.Paste"), str("F.Mask"))],
       ...customPadNodes(pad),
       uuid(template.assetId, "pad", pad.number)
     );
@@ -11144,7 +11145,7 @@ function resolvedPadObstacles(document2, registry) {
           ),
           drillRadiusNm: Math.ceil(pad.drillMm * NM_PER_MM2 / 2),
           ...slot ? { drillSlot: slot } : {},
-          layers: pad.drillMm > 0 ? document2.board.copperLayers : [footprint.side === "front" ? "F.Cu" : "B.Cu"]
+          layers: pad.drillMm > 0 ? document2.board.copperLayers : [footprint.side === "front" !== !!pad.oppositeSide ? "F.Cu" : "B.Cu"]
         };
       }
       return {
@@ -11158,7 +11159,7 @@ function resolvedPadObstacles(document2, registry) {
         copperRadiusNm: Math.ceil(Math.hypot(pad.sizeXmm, pad.sizeYmm) * NM_PER_MM2 / 2),
         drillRadiusNm: Math.ceil(pad.drillMm * NM_PER_MM2 / 2),
         ...slot ? { drillSlot: slot } : {},
-        layers: pad.drillMm > 0 ? document2.board.copperLayers : [footprint.side === "front" ? "F.Cu" : "B.Cu"]
+        layers: pad.drillMm > 0 ? document2.board.copperLayers : [footprint.side === "front" !== !!pad.oppositeSide ? "F.Cu" : "B.Cu"]
       };
     });
     for (const hole of template.mechanicalHoles ?? []) {
@@ -11618,8 +11619,9 @@ function viaSpansLayer(via, layer, copperLayers) {
   return layerIndex >= 0 && startIndex >= 0 && endIndex >= 0 && layerIndex >= Math.min(startIndex, endIndex) && layerIndex <= Math.max(startIndex, endIndex);
 }
 function findMissingLayerTransitionVias(document2, registry) {
+  const resolvedPads = resolvedPadObstacles(document2, registry);
   const platedPadKeys = new Set(
-    resolvedPadObstacles(document2, registry).filter((pad) => pad.netId !== void 0 && pad.drillRadiusNm > 0).map((pad) => `${pad.netId}\0${pad.position.xNm}\0${pad.position.yNm}`)
+    resolvedPads.filter((pad) => pad.netId !== void 0 && pad.drillRadiusNm > 0).map((pad) => `${pad.netId}\0${pad.position.xNm}\0${pad.position.yNm}`)
   );
   const missing = /* @__PURE__ */ new Map();
   for (let firstIndex = 0; firstIndex < document2.tracks.length; firstIndex += 1) {
@@ -11630,6 +11632,12 @@ function findMissingLayerTransitionVias(document2, registry) {
       for (const position of candidates) {
         const padKey = `${first.netId}\0${position.xNm}\0${position.yNm}`;
         if (platedPadKeys.has(padKey)) continue;
+        const endsOnOwnPad = [first, second].some(
+          (track) => (samePoint(track.points[0], position) || samePoint(track.points.at(-1), position)) && resolvedPads.some(
+            (pad) => pad.netId === first.netId && !pad.mechanicalHole && (pad.layers?.includes(track.layer) ?? false) && padHoldsPoint(pad, position)
+          )
+        );
+        if (endsOnOwnPad) continue;
         const connectedVia = document2.vias.some(
           (via) => via.netId === first.netId && samePoint(via.position, position) && viaSpansLayer(via, first.layer, document2.board.copperLayers) && viaSpansLayer(via, second.layer, document2.board.copperLayers)
         );
@@ -18622,11 +18630,39 @@ function createSeparationCheck(context) {
       const next = [];
       for (const region of frontier) {
         const reach = reachOn(document2, region.layer, branch, deadlineMs, cache2);
-        const sites = reach.model.topology.nodes.filter((n) => reach.components.get(n.triangleId) === region.component).map((n) => ({ xNm: Math.round(n.position.xNm), yNm: Math.round(n.position.yNm) })).sort(
+        const { mesh, topology } = reach.model;
+        const inRegion = (id2) => reach.components.get(id2) === region.component;
+        const sites = [
+          ...topology.nodes.filter((n) => inRegion(n.triangleId)).map((n) => n.position),
+          ...topology.gates.filter((g) => g.triangleIds.some(inRegion)).flatMap((g) => {
+            const a = mesh.vertices[g.vertexIds[0]], b = mesh.vertices[g.vertexIds[1]];
+            const n = Math.max(1, Math.floor(Math.hypot(b.xNm - a.xNm, b.yNm - a.yNm) / via.diameterNm));
+            return Array.from({ length: n }, (_, k) => ({
+              xNm: a.xNm + (b.xNm - a.xNm) * (k + 0.5) / n,
+              yNm: a.yNm + (b.yNm - a.yNm) * (k + 0.5) / n
+            }));
+          })
+        ].map((p) => ({ xNm: Math.round(p.xNm), yNm: Math.round(p.yNm) })).sort(
           (p, q) => Math.hypot(p.xNm - target.xNm, p.yNm - target.yNm) - Math.hypot(q.xNm - target.xNm, q.yNm - target.yNm)
         );
+        const tried = /* @__PURE__ */ new Set();
         for (const site of sites) {
           if (performance.now() >= deadlineMs) return null;
+          const at = `${site.xNm}:${site.yNm}`;
+          if (tried.has(at)) continue;
+          tried.add(at);
+          const landings = [];
+          for (const layer of layers) {
+            if (layer === region.layer) continue;
+            const other = reachOn(document2, layer, branch, deadlineMs, cache2);
+            const triangle = locateMeshExit(other.model, site, deadlineMs, () => {
+            });
+            const component = triangle === null ? void 0 : other.components.get(triangle);
+            if (component === void 0) continue;
+            const key7 = node(layer, component);
+            if (goals.has(key7) || !seen.has(key7)) landings.push({ layer, component, key: key7 });
+          }
+          if (!landings.length) continue;
           if (layers.some(
             (l) => reach.query.checkSegment({
               netId: branch.netId,
@@ -18640,14 +18676,7 @@ function createSeparationCheck(context) {
             }).length
           ))
             continue;
-          for (const layer of layers) {
-            if (layer === region.layer) continue;
-            const other = reachOn(document2, layer, branch, deadlineMs, cache2);
-            const triangle = locateMeshExit(other.model, site, deadlineMs, () => {
-            });
-            const component = triangle === null ? void 0 : other.components.get(triangle);
-            if (component === void 0) continue;
-            const key7 = node(layer, component);
+          for (const { layer, component, key: key7 } of landings) {
             if (goals.has(key7)) return true;
             if (!seen.has(key7)) {
               seen.add(key7);
@@ -18704,7 +18733,21 @@ function createSeparationCheck(context) {
       const p = find(x), q = find(y);
       if (p !== q) parent.set(q, p);
     };
-    const terminals = context.terminalsOf(netId), regions = [];
+    const padsOfNet = context.pads().filter((p) => p.netId === netId && !p.mechanicalHole);
+    const layered = [];
+    for (const t of context.terminalsOf(netId)) {
+      const own = padsOfNet.filter((p) => p.footprintId === t.footprintId && t.padNumbers.includes(p.padNumber));
+      const layers = document2.board.copperLayers.filter((l) => own.some((p) => p.layers?.includes(l)));
+      if (own.some((p) => p.drillRadiusNm > 0) || layers.length < 2) {
+        layered.push({ terminal: t, layer: null });
+        continue;
+      }
+      layers.forEach((l, k) => {
+        const at = own.find((p) => p.layers?.includes(l)).position;
+        layered.push({ terminal: k ? { ...t, id: `${t.id}@${l}`, points: [at] } : t, layer: l });
+      });
+    }
+    const terminals = layered.map((x) => x.terminal), onlyOn = new Map(layered.map((x) => [x.terminal.id, x.layer])), regions = [];
     const pourView = { ...document2, vias: document2.vias.filter((v) => v.netId !== netId) };
     if (!zones.length || !rule2 || terminals.length < 2) return { count: 1, terminals, find, join: join5, regions };
     for (const t of terminals) parent.set(`t:${t.id}`, `t:${t.id}`);
@@ -18740,6 +18783,7 @@ function createSeparationCheck(context) {
         regions.push({ layer, reach });
         const towards = { ...terminals[0], id: "centre", points: [centre] };
         for (const t of terminals) {
+          if ((onlyOn.get(t.id) ?? layer) !== layer) continue;
           const spokes = exitsOf(document2, layer, strip, t, towards, reach, deadlineMs);
           if (spokes.length >= MINIMUM_THERMAL_SPOKES)
             for (const triangle of spokes) join5(`t:${t.id}`, `r:${layer}:${reach.components.get(triangle)}`);
@@ -20448,6 +20492,8 @@ var traceRouting = (stage, record5) => {
 var PREFERRED_DIRECTION_PRICE = 1;
 var PLANE_JUDGE_MS = 6e4;
 var STALLED_ROUNDS = 20;
+var VIA_SLIDE_ROUNDS = 8;
+var VIA_SLIDE_MIN_NM = 1e3;
 var STALLED_PASSES = 3;
 var BUDGET = {
   maximumVertices: 65536,
@@ -21160,8 +21206,7 @@ function createMeshWirePaths(input) {
           if (!st.wire.via || graph.length < 2 || here.via || here.vias >= (st.wire.via.maximum ?? Infinity)) continue;
           const g = byLayer.get(here.layer), c = g.centre.get(here.triangle);
           const sites = [{ xNm: Math.round(c.xNm), yNm: Math.round(c.yNm) }];
-          if ((laidSegments.length || others?.beside) && here.gate)
-            sites.push({ xNm: Math.round(here.at.xNm), yNm: Math.round(here.at.yNm) });
+          if (here.gate) sites.push({ xNm: Math.round(here.at.xNm), yNm: Math.round(here.at.yNm) });
           for (const site of sites) {
             const plain = cost + stepNm(here.layer, here.at, site) + viaCostNm(st);
             if (plain >= best) continue;
@@ -21325,12 +21370,13 @@ function createMeshWirePaths(input) {
         if (!st.chain || !st.start || !st.goal) return null;
         const stops2 = [
           { layer: st.chain[0].node.split("|")[0], point: st.start.point }
-        ], vias2 = [];
+        ], vias2 = [], holders = [];
         for (let i = 1; i < st.chain.length; i++)
           if (st.chain[i].via) {
             const [l, t] = st.chain[i - 1].node.split("|"), c = st.chain[i].at ?? byLayer.get(l).centre.get(t);
             const at = { xNm: Math.round(c.xNm), yNm: Math.round(c.yNm) };
             vias2.push(at);
+            holders.push({ from: [l, t], to: st.chain[i].node.split("|") });
             stops2.push({ layer: l, point: at }, { layer: st.chain[i].node.split("|")[0], point: at });
           }
         stops2.push({ layer: st.chain.at(-1).node.split("|")[0], point: st.goal.point });
@@ -21340,6 +21386,66 @@ function createMeshWirePaths(input) {
           if (step.via) stretches.push([]);
           else if (step.gate && step.from)
             stretches.at(-1).push({ from: step.from, gateId: step.gate.slice(step.gate.indexOf(":") + 1) });
+        }
+        const referenceTaut = (k) => {
+          const from = stops2[2 * k], to = stops2[2 * k + 1];
+          const seed = funnelSeedPath({
+            model: byLayer.get(from.layer).mesh.model,
+            start: from.point,
+            end: to.point,
+            steps: stretches[k] ?? [],
+            widthNm: Math.max(reference.widthNm, st.wire.widthNm),
+            maximumWork: 2e7,
+            maximumBytes: 128 * 1024 * 1024,
+            deadlineMs: performance.now() + 1e4,
+            check
+          });
+          return seed.status === "ADOPTED" ? seed.points : null;
+        };
+        if (vias2.length && st.wire.via) {
+          const viaReach = st.wire.via.diameterNm / 2 + st.wire.clearanceNm, net = st.a?.netId ?? st.wire.id;
+          const clearOfLaid = (p) => !laidSegments.some(
+            (seg) => seg.net !== net && segmentDistance2({ start: seg.a, end: seg.b }, { start: p, end: p }) < viaReach + seg.halfNm
+          );
+          const holds = (n, p) => {
+            const { from, to } = holders[n];
+            return located(byLayer.get(from[0]).key, byLayer.get(from[0]).mesh.model, p) === from[1] && located(byLayer.get(to[0]).key, byLayer.get(to[0]).mesh.model, p) === to[1] && viaFits(p, net, st.wire.via) && clearOfLaid(p);
+          };
+          let legs = stops2.map((_, i) => i % 2 ? null : referenceTaut(i / 2)).filter((_, i) => i % 2 === 0);
+          for (let round6 = 0; round6 < VIA_SLIDE_ROUNDS && legs.every(Boolean); round6++) {
+            let moved = false;
+            for (let n = 0; n < vias2.length; n++) {
+              const before = legs[n], after = legs[n + 1];
+              const a = before.at(-2) ?? before[0], b = after[1] ?? after.at(-1), v = vias2[n];
+              const dx = b.xNm - a.xNm, dy = b.yNm - a.yNm, len2 = dx * dx + dy * dy;
+              const u = len2 ? Math.max(0, Math.min(1, ((v.xNm - a.xNm) * dx + (v.yNm - a.yNm) * dy) / len2)) : 0;
+              const target = { xNm: a.xNm + u * dx, yNm: a.yNm + u * dy };
+              if (far(target, v) < VIA_SLIDE_MIN_NM) continue;
+              let found = null;
+              for (let f = 1; f * far(target, v) >= VIA_SLIDE_MIN_NM && !found; f /= 2) {
+                const p = {
+                  xNm: Math.round(v.xNm + f * (target.xNm - v.xNm)),
+                  yNm: Math.round(v.yNm + f * (target.yNm - v.yNm))
+                };
+                if (holds(n, p)) found = p;
+              }
+              if (!found) continue;
+              const was = [stops2[2 * n + 1].point, stops2[2 * n + 2].point];
+              stops2[2 * n + 1].point = found;
+              stops2[2 * n + 2].point = found;
+              const x = referenceTaut(n), y = referenceTaut(n + 1);
+              if (x && y && lengthNm(x) + lengthNm(y) < lengthNm(before) + lengthNm(after) - VIA_SLIDE_MIN_NM) {
+                legs[n] = x;
+                legs[n + 1] = y;
+                vias2[n] = found;
+                moved = true;
+              } else {
+                stops2[2 * n + 1].point = was[0];
+                stops2[2 * n + 2].point = was[1];
+              }
+            }
+            if (!moved) break;
+          }
         }
         const segments = [];
         for (let i = 0, k = 0; i < stops2.length; i += 2, k++) {
@@ -33160,8 +33266,21 @@ function routeBoardWithStrings(input, inputRegistry, options = {}) {
             })),
             ...nets.slice(netIndex + 1).flatMap((n) => pendingOf(n.id))
           ];
+          const cutMemo = /* @__PURE__ */ new Map();
           const cutOffNets = (tracks, vias = []) => {
             if (pinPairs || !pendingAll.length) return [];
+            const key7 = JSON.stringify([
+              output.tracks.map((t) => [t.netId, t.layer, t.widthNm, t.points]),
+              output.vias.map((v) => [v.netId, v.position, v.diameterNm, v.drillNm, v.startLayer, v.endLayer]),
+              output.zones.map((z) => [z.netId, z.layers, z.polygon]),
+              output.keepouts.map((k) => [k.layers, k.polygon]),
+              tracks.map((t) => [t.netId, t.layer, t.widthNm, t.points]),
+              vias.map((v) => [v.netId, v.position, v.diameterNm, v.drillNm, v.startLayer, v.endLayer]),
+              pendingAll.length,
+              !!joinRefusal
+            ]);
+            const known = cutMemo.get(key7);
+            if (known) return known;
             const cut = measure(
               "OTHER",
               () => boardJudge.cutOffBy(
@@ -33170,9 +33289,11 @@ function routeBoardWithStrings(input, inputRegistry, options = {}) {
                 pendingAll,
                 Math.min(started + maximumTime, performance.now() + 2e4)
               ),
-              (found) => found === null || found.length > 0
+              (found2) => found2 === null || found2.length > 0
             );
-            return cut && cut.filter((id2) => id2 !== net.id || !!joinRefusal);
+            const found = cut && cut.filter((id2) => id2 !== net.id || !!joinRefusal);
+            if (found) cutMemo.set(key7, found);
+            return found;
           };
           const copperOfPlan = (hint) => {
             const layers2 = hint.layers ?? [hint.layer], lines = hint.paths ?? (hint.path ? [hint.path] : []);
@@ -39382,6 +39503,7 @@ function padTemplate(pad, centre, back, number) {
     ...drillSlot ? { drillSlot } : {},
     shape: shape2,
     ...copperOutline ? { copperOutline } : {},
+    ...pad.padType === "smd" && pad.copperLayers.includes(back ? "F.Cu" : "B.Cu") && !pad.copperLayers.includes(back ? "B.Cu" : "F.Cu") ? { oppositeSide: true } : {},
     // A plain rounded rectangle keeps its corners; inside an outline (a turned pad) the outline already holds the copper.
     ...shape2 === "rect" && !copperOutline && pad.cornerRadiusNm ? { cornerRadiusMm: Math.min(mm4(pad.cornerRadiusNm), Math.min(sizeXmm, sizeYmm) / 2) } : {}
   };
