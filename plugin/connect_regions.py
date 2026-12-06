@@ -67,7 +67,8 @@ def kicad_rules(board: Any) -> dict[str, Any]:
     net_rules = effective_net_rules(board)
     if net_rules:
         request["netRules"] = net_rules
-    board_rules = kicad_board_rules(board)
+    # The hole clearance is for staged placement only; the router's board rules take the other three limits.
+    board_rules = {k: v for k, v in kicad_board_rules(board).items() if k != "holeClearanceNm"}
     if board_rules:
         request["boardRules"] = board_rules
     return request
