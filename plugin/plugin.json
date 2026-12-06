@@ -57,6 +57,22 @@
       ]
     },
     {
+      "identifier": "staged_place",
+      "name": "AIで段階的に配置",
+      "description": "The system leads the placement stages (parts fixed by the specification and cabling, functional block cores, supply parts, the rest) and the AI places one part at a time; the outline, cutouts and overlaps are checked. One undo step; routing is not changed. / システムが配置の段階（仕様・ケーブルで決まる部品、機能ブロックの中核、電源まわり、残り）を示し、AIが部品を1つずつ配置します。外形・切り欠き・重なりを検査します。元に戻すは1回、配線は変えません。",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "staged_place.py",
+      "icons-light": [
+        "icons/pins-light.png"
+      ],
+      "icons-dark": [
+        "icons/pins-dark.png"
+      ]
+    },
+    {
       "identifier": "drag_toggle",
       "name": "ドラッグで飛び越え（オン/オフ）",
       "description": "When on, dragging a track past an obstacle in KiCad (highlight collisions mode) reroutes it around obstacles on the side where you drop it. Click again to turn it off. / オンの間、KiCad のドラッグ（衝突を強調表示）で線を障害物の向こうへ置くと、置いた側で障害物を避けて配線し直します。もう一度押すとオフ。",

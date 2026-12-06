@@ -52,7 +52,7 @@ def kicad_board_rules(board: Any) -> dict[str, int]:
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         return {}
     fields = {"edgeClearanceNm": "min_copper_edge_clearance", "minTrackWidthNm": "min_track_width",
-              "minClearanceNm": "min_clearance"}
+              "minClearanceNm": "min_clearance", "holeClearanceNm": "min_hole_clearance"}
     result = {}
     for field, key in fields.items():
         value = rules.get(key)
