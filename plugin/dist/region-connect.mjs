@@ -7506,14 +7506,26 @@ function sha256HexPortable(text4) {
   return [...hash2].map((word2) => word2.toString(16).padStart(8, "0")).join("");
 }
 function canonicalJson(value) {
-  if (value === null || typeof value !== "object") {
-    if (typeof value === "number" && !Number.isFinite(value))
-      throw new Error("Canonical JSON rejects non-finite numbers.");
-    return JSON.stringify(value) ?? "null";
+  if (value === null || typeof value !== "object") return canonicalLeaf(value);
+  if (Array.isArray(value)) {
+    const n = value.length, parts2 = new Array(n);
+    for (let i = 0; i < n; i++) if (i in value) parts2[i] = canonicalJson(value[i]);
+    return "[" + parts2.join(",") + "]";
   }
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const entries = Object.entries(value).filter(([, item]) => item !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-  return `{${entries.map(([key7, item]) => `${JSON.stringify(key7)}:${canonicalJson(item)}`).join(",")}}`;
+  const record5 = value;
+  const keys2 = Object.keys(record5).sort(), parts = [];
+  for (const key7 of keys2) {
+    const field = record5[key7];
+    if (field !== void 0) parts.push(JSON.stringify(key7) + ":" + canonicalJson(field));
+  }
+  return "{" + parts.join(",") + "}";
+}
+function canonicalLeaf(value) {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error("Canonical JSON rejects non-finite numbers.");
+    return String(value);
+  }
+  return JSON.stringify(value) ?? "null";
 }
 function canonicalSha256(value) {
   return sha256HexSync(canonicalJson(value));
@@ -9546,9 +9558,20 @@ function parseKicadBoard(text4) {
       return numbers.sort();
     }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     const propertyText = (name) => textOf(children(footprint, "property").find((property) => textOf(property[1]) === name)?.[2]);
+    const referenceAt = child(reference ?? [], "at");
+    const referenceEffects = child(reference ?? [], "effects");
+    const referenceSize = child(child(referenceEffects ?? [], "font") ?? [], "size");
+    const referenceLabel = reference && referenceAt ? {
+      xNm: mm(referenceAt[1]),
+      yNm: mm(referenceAt[2]),
+      sizeNm: referenceSize ? mm(referenceSize[2] ?? referenceSize[1]) : 1e6,
+      silk: textOf(child(reference, "layer")?.[1]).endsWith(".SilkS"),
+      hidden: textOf(child(reference, "hide")?.[1]) === "yes" || Boolean(referenceEffects?.some((item) => textOf(item) === "hide")) || textOf(child(referenceEffects ?? [], "hide")?.[1]) === "yes"
+    } : void 0;
     footprints.push({
       libraryId,
       reference: referenceText,
+      ...referenceLabel ? { referenceLabel } : {},
       ...propertyText("Value") ? { value: propertyText("Value") } : {},
       ...propertyText("Description") ? { description: propertyText("Description") } : {},
       ...jumperPadGroups?.length ? { jumperPadGroups } : {},
@@ -9983,9 +10006,14 @@ function validateCustomFootprint(v) {
           errors.push("Invalid footprint text.");
       } else if (unknownKeys(
         item,
-        key7 === "rects" ? ["startXmm", "startYmm", "endXmm", "endYmm", "layer", "widthMm"] : ["startXmm", "startYmm", "endXmm", "endYmm"]
+        key7 === "rects" ? ["startXmm", "startYmm", "endXmm", "endYmm", "layer", "widthMm", "cornersMm"] : ["startXmm", "startYmm", "endXmm", "endYmm"]
       ) || ![item.startXmm, item.startYmm, item.endXmm, item.endYmm].every(coordinate) || item.startXmm === item.endXmm || item.startYmm === item.endYmm || key7 === "rects" && (!["silk", "fab", "courtyard", "comments"].includes(String(item.layer)) || !positive(item.widthMm)))
         errors.push(`Invalid ${key7} rectangle.`);
+      if (key7 === "rects" && item.cornersMm !== void 0) {
+        const points2 = item.cornersMm;
+        if (!Array.isArray(points2) || (points2.length < 3 || points2.length > 128) || points2.some((p) => !record2(p) || unknownKeys(p, ["xMm", "yMm"]) || !coordinate(p.xMm) || !coordinate(p.yMm)) || validateBoardOutlineGeometry(points2.map((p) => ({ xNm: Math.round(p.xMm * 1e6), yNm: Math.round(p.yMm * 1e6) }))).length || points2.some((p) => p.xMm < Math.min(Number(item.startXmm), Number(item.endXmm)) - 1e-6 || p.xMm > Math.max(Number(item.startXmm), Number(item.endXmm)) + 1e-6 || p.yMm < Math.min(Number(item.startYmm), Number(item.endYmm)) - 1e-6 || p.yMm > Math.max(Number(item.startYmm), Number(item.endYmm)) + 1e-6))
+          errors.push("Invalid footprint rectangle corners.");
+      }
     }
   }
   if (v.unconnectedPads !== void 0 && (!Array.isArray(v.unconnectedPads) || v.unconnectedPads.length > 256 || new Set(v.unconnectedPads).size !== v.unconnectedPads.length || v.unconnectedPads.some((n) => !padNumber(n) || !numbers.has(n))))
@@ -10742,6 +10770,88 @@ function manufacturingFootprintGeometryUncached(unit, template) {
   };
 }
 
+// packages/engineering-core/src/pcb/kicad/assets/legacyImportedCourtyard.ts
+var legacyHash = "303813825321cf7ce610abf632777b35d7397b629557e7330d181b3d036fe3ae";
+var corners = [
+  {
+    "xMm": -1.0607,
+    "yMm": -4.4548
+  },
+  {
+    "xMm": -1.9092,
+    "yMm": -3.6062
+  },
+  {
+    "xMm": -2.8284,
+    "yMm": -4.5255
+  },
+  {
+    "xMm": -3.677,
+    "yMm": -3.677
+  },
+  {
+    "xMm": -4.5255,
+    "yMm": -2.8284
+  },
+  {
+    "xMm": -3.6062,
+    "yMm": -1.9092
+  },
+  {
+    "xMm": -4.4548,
+    "yMm": -1.0607
+  },
+  {
+    "xMm": -4.4548,
+    "yMm": 1.4849
+  },
+  {
+    "xMm": -1.4849,
+    "yMm": 4.4548
+  },
+  {
+    "xMm": 1.0607,
+    "yMm": 4.4548
+  },
+  {
+    "xMm": 1.9092,
+    "yMm": 3.6062
+  },
+  {
+    "xMm": 2.8284,
+    "yMm": 4.5255
+  },
+  {
+    "xMm": 3.677,
+    "yMm": 3.677
+  },
+  {
+    "xMm": 4.5255,
+    "yMm": 2.8284
+  },
+  {
+    "xMm": 3.6062,
+    "yMm": 1.9092
+  },
+  {
+    "xMm": 4.4548,
+    "yMm": 1.0607
+  },
+  {
+    "xMm": 4.4548,
+    "yMm": -1.4849
+  },
+  {
+    "xMm": 1.4849,
+    "yMm": -4.4548
+  }
+];
+function restoreLegacyImportedCourtyard(geometry) {
+  if (geometry.rects?.length !== 1 || geometry.rects[0].cornersMm || canonicalSha256(geometry) !== legacyHash)
+    return geometry;
+  return { ...geometry, rects: [{ ...geometry.rects[0], cornersMm: corners.map((p) => ({ ...p })) }] };
+}
+
 // packages/engineering-core/src/pcb/kicad/resolveFootprintTemplate.ts
 function sequentialPads(count2, pitchMm) {
   if (!Number.isSafeInteger(count2) || count2 < 1 || count2 > 512 || !Number.isFinite(pitchMm) || pitchMm <= 0 || pitchMm > 100)
@@ -10788,7 +10898,7 @@ function resolveFootprintTemplateMemoized(unit) {
 function resolveFootprintTemplateUncached(unit) {
   if (unit.customFootprint !== void 0) {
     if (!unit.footprint || unit.footprintAssetId || validateCustomFootprint(unit.customFootprint).length) return null;
-    const geometry = structuredClone(unit.customFootprint);
+    const geometry = restoreLegacyImportedCourtyard(structuredClone(unit.customFootprint));
     delete geometry.unconnectedPads;
     return { ...geometry, libraryId: unit.footprint, assetId: "ves.custom-declarative-v1" };
   }
@@ -10960,9 +11070,11 @@ function serializeFootprintLibraryAsset(template, target = "10.0") {
   const halfHeight = template.heightMm / 2;
   const rects = (template.rects ?? []).map(
     (rect, index) => sx(
-      "fp_rect",
-      sx("start", num(rect.startXmm), num(rect.startYmm)),
-      sx("end", num(rect.endXmm), num(rect.endYmm)),
+      rect.cornersMm ? "fp_poly" : "fp_rect",
+      ...rect.cornersMm ? [sx("pts", ...rect.cornersMm.map((p) => sx("xy", num(p.xMm), num(p.yMm))))] : [
+        sx("start", num(rect.startXmm), num(rect.startYmm)),
+        sx("end", num(rect.endXmm), num(rect.endYmm))
+      ],
       sx("stroke", sx("width", num(rect.widthMm)), sx("type", sym("default"))),
       sx("fill", sym("none")),
       sx(
@@ -11512,6 +11624,7 @@ function buildPourGrid(document2, registry, zone) {
   };
 }
 function analyzeZonePour(document2, registry, zone) {
+  if (zone.filledPolygons && zone.filledPolygons.length > 0) return kicadFillComponents(document2, registry, zone);
   const grid = buildPourGrid(document2, registry, zone);
   const { columns, rows, layers, index } = grid;
   const componentByLayer = /* @__PURE__ */ new Map();
@@ -11581,6 +11694,57 @@ function analyzeZonePour(document2, registry, zone) {
   return {
     componentAt: (point2) => {
       const keys2 = rawKeysAt(point2);
+      return keys2.length === 0 ? null : sets.find(keys2[0]);
+    }
+  };
+}
+var THERMAL_REACH_NM = 2e6;
+var THERMAL_HOLE_SPAN_NM = 5e6;
+function nearOutline(point2, ring, reach) {
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    const dx = b.xNm - a.xNm;
+    const dy = b.yNm - a.yNm;
+    const length22 = dx * dx + dy * dy;
+    const t = length22 === 0 ? 0 : Math.max(0, Math.min(1, ((point2.xNm - a.xNm) * dx + (point2.yNm - a.yNm) * dy) / length22));
+    if (Math.hypot(a.xNm + t * dx - point2.xNm, a.yNm + t * dy - point2.yNm) <= reach) return true;
+  }
+  return false;
+}
+function kicadFillComponents(document2, registry, zone) {
+  const fills = zone.filledPolygons;
+  const sets = new DisjointSet();
+  const holeIsThermal = (hole) => {
+    const b = polygonBounds(hole);
+    return b.right - b.left <= THERMAL_HOLE_SPAN_NM && b.bottom - b.top <= THERMAL_HOLE_SPAN_NM;
+  };
+  const keysAt = (point2, layers) => fills.flatMap((fill, i) => {
+    if (layers && !layers.includes(fill.layer)) return [];
+    if (!pointInPolygon2(point2, fill.polygon)) return nearOutline(point2, fill.polygon, THERMAL_REACH_NM) ? [`${zone.id}:fill:${i}`] : [];
+    const hole = (fill.holes ?? []).find((ring) => pointInPolygon2(point2, ring));
+    return hole && !holeIsThermal(hole) ? [] : [`${zone.id}:fill:${i}`];
+  });
+  const boxes = fills.map((fill) => polygonBounds(fill.polygon));
+  for (let a = 0; a < fills.length; a += 1)
+    for (let b = a + 1; b < fills.length; b += 1) {
+      if (fills[a].layer !== fills[b].layer) continue;
+      const A = boxes[a], B = boxes[b];
+      if (A.right < B.left || B.right < A.left || A.bottom < B.top || B.bottom < A.top) continue;
+      const touches = fills[b].polygon.some((point2) => pointInPolygon2(point2, fills[a].polygon)) || fills[a].polygon.some((point2) => pointInPolygon2(point2, fills[b].polygon));
+      if (touches) sets.union(`${zone.id}:fill:${a}`, `${zone.id}:fill:${b}`);
+    }
+  const bridge = (point2) => {
+    const keys2 = keysAt(point2);
+    for (let k = 1; k < keys2.length; k += 1) sets.union(keys2[0], keys2[k]);
+  };
+  for (const pad of resolvedPadObstacles(document2, registry)) {
+    if (pad.netId === zone.netId && pad.drillRadiusNm > 0) bridge(pad.position);
+  }
+  for (const via of document2.vias) if (via.netId === zone.netId) bridge(via.position);
+  return {
+    componentAt: (point2, layers) => {
+      const keys2 = keysAt(point2, layers);
       return keys2.length === 0 ? null : sets.find(keys2[0]);
     }
   };
@@ -11726,8 +11890,11 @@ function analyzePcbConnectivity(document2, registry) {
     ) * Math.max(1, pours.length);
     const sets = new DisjointSet2(terminals.length + tracks.length + vias.length + pourContactCapacity);
     terminals.forEach((terminal, terminalIndex) => {
+      const copper = terminal.padNumbers.flatMap((number) => physicalPads.get(`${terminal.footprintId}\0${number}`) ?? []).filter((pad) => pad.netId === net.id && terminal.points.some((p) => samePoint(p, pad.position)));
       tracks.forEach((track, trackIndex) => {
-        if (terminal.points.some((point2) => onPadLayer(point2, track.layer) && trackContainsPoint(track, point2))) {
+        if (terminal.points.some((point2) => onPadLayer(point2, track.layer) && trackContainsPoint(track, point2)) || copper.some(
+          (pad) => (!pad.layers || pad.layers.includes(track.layer)) && [track.points[0], track.points.at(-1)].some((end) => padHoldsPoint(pad, end))
+        )) {
           sets.union(terminalOffset + terminalIndex, trackOffset + trackIndex);
         }
       });
@@ -11755,8 +11922,9 @@ function analyzePcbConnectivity(document2, registry) {
     terminals.forEach((terminal, terminalIndex) => {
       for (const [pourIndex, pour] of pours.entries()) {
         for (const point2 of terminal.points) {
-          if (!zones[pourIndex].layers.some((layer) => onPadLayer(point2, layer))) continue;
-          const key7 = pour.componentAt(point2);
+          const layers = zones[pourIndex].layers.filter((layer) => onPadLayer(point2, layer));
+          if (layers.length === 0) continue;
+          const key7 = pour.componentAt(point2, layers);
           if (key7 === null) continue;
           sets.union(terminalOffset + terminalIndex, pourNodeFor(`${pourIndex}\0${key7}`));
           break;
@@ -11774,7 +11942,7 @@ function analyzePcbConnectivity(document2, registry) {
       (track, trackIndex) => pours.forEach((pour, pourIndex) => {
         if (!zones[pourIndex].layers.includes(track.layer)) return;
         for (const point2 of track.points) {
-          const key7 = pour.componentAt(point2);
+          const key7 = pour.componentAt(point2, [track.layer]);
           if (key7 === null) continue;
           sets.union(trackOffset + trackIndex, pourNodeFor(`${pourIndex}\0${key7}`));
         }
@@ -11982,9 +12150,11 @@ function footprintNode(footprint, unit, pkg, template, netCodes, netNames, mappi
   const templateRects = (template.rects ?? []).map((rect, index) => {
     const layer = rect.layer === "silk" ? silkLayer : rect.layer === "fab" ? fabricationLayer : rect.layer === "courtyard" ? courtyardLayer : "Cmts.User";
     return sx(
-      "fp_rect",
-      sx("start", num(rect.startXmm), num(localY(rect.startYmm))),
-      sx("end", num(rect.endXmm), num(localY(rect.endYmm))),
+      rect.cornersMm ? "fp_poly" : "fp_rect",
+      ...rect.cornersMm ? [sx("pts", ...rect.cornersMm.map((p) => sx("xy", num(p.xMm), num(localY(p.yMm)))))] : [
+        sx("start", num(rect.startXmm), num(localY(rect.startYmm))),
+        sx("end", num(rect.endXmm), num(localY(rect.endYmm)))
+      ],
       sx("stroke", sx("width", num(rect.widthMm)), sx("type", sym("default"))),
       sx("fill", sym("none")),
       sx("layer", str(layer)),
@@ -14150,12 +14320,12 @@ function undersideViaAvoidanceHit(document2, registry, point2, diameterNm, clear
     return rows.some((row) => {
       const r = row.approximateViaAvoidanceMm;
       if (!r) return false;
-      const corners = [
+      const corners2 = [
         footprintLocalToBoard(footprint, { xMm: r.left, yMm: r.top }),
         footprintLocalToBoard(footprint, { xMm: r.right, yMm: r.bottom })
       ];
-      const left = Math.min(...corners.map((c) => c.xNm)), right = Math.max(...corners.map((c) => c.xNm));
-      const top = Math.min(...corners.map((c) => c.yNm)), bottom = Math.max(...corners.map((c) => c.yNm));
+      const left = Math.min(...corners2.map((c) => c.xNm)), right = Math.max(...corners2.map((c) => c.xNm));
+      const top = Math.min(...corners2.map((c) => c.yNm)), bottom = Math.max(...corners2.map((c) => c.yNm));
       const dx = Math.max(left - point2.xNm, 0, point2.xNm - right), dy = Math.max(top - point2.yNm, 0, point2.yNm - bottom);
       return Math.hypot(dx, dy) < diameterNm / 2 + clearanceNm;
     });
@@ -15273,7 +15443,7 @@ function realizeOctilinear(input, options) {
 var ROUTING_SHAPE_POLICY = "TURN_WINDOW_V1";
 function compactTurnWindows(points2, widthNm, check = () => {
 }) {
-  const corners = [];
+  const corners2 = [];
   let arc = 0, sum = 0;
   for (let i = 1; i < points2.length; i++) {
     check();
@@ -15284,21 +15454,21 @@ function compactTurnWindows(points2, widthNm, check = () => {
     const angle2 = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
     if (Math.abs(angle2) < 1e-8) continue;
     sum += Math.abs(angle2);
-    corners.push({ index: i, arc, angle: angle2, sum });
+    corners2.push({ index: i, arc, angle: angle2, sum });
   }
   const result = [];
   let left = 0;
-  for (let i = 0; i < corners.length; i++) {
+  for (let i = 0; i < corners2.length; i++) {
     check();
-    const end = corners[i];
-    if (i && Math.sign(end.angle) !== Math.sign(corners[i - 1].angle)) left = i;
-    while (left < i && end.arc - corners[left].arc + 2 >= 2 * widthNm) left++;
-    const turn2 = end.sum - (left ? corners[left - 1].sum : 0);
+    const end = corners2[i];
+    if (i && Math.sign(end.angle) !== Math.sign(corners2[i - 1].angle)) left = i;
+    while (left < i && end.arc - corners2[left].arc + 2 >= 2 * widthNm) left++;
+    const turn2 = end.sum - (left ? corners2[left - 1].sum : 0);
     if (turn2 > Math.PI / 2 + 1e-6)
       result.push({
-        fromVertex: corners[left].index,
+        fromVertex: corners2[left].index,
         toVertex: end.index,
-        spanNm: end.arc - corners[left].arc,
+        spanNm: end.arc - corners2[left].arc,
         turnDeg: turn2 * 180 / Math.PI,
         windowNm: 2 * widthNm
       });
@@ -16268,9 +16438,52 @@ function defineGateClearanceCenters(input) {
 // packages/engineering-core/src/pcb/routing/planarSketch/constrainedDelaunayMesh.ts
 var import_cdt2d = __toESM(require_cdt2d(), 1);
 var import_clipper_lib = __toESM(require_clipper(), 1);
+
+// packages/engineering-core/src/pcb/routing/native/routingNative.ts
+var loaded;
+function routingNative() {
+  if (loaded !== void 0) return loaded;
+  loaded = null;
+  const proc = globalThis.process;
+  if (!proc?.getBuiltinModule || proc.env.VES_ROUTING_NATIVE === "0") return loaded;
+  const { createRequire } = proc.getBuiltinModule("node:module");
+  const { fileURLToPath } = proc.getBuiltinModule("node:url");
+  const path2 = proc.env.VES_ROUTING_NATIVE_PATH ?? fileURLToPath(new URL("../../../../../../native/routing_native/routing_native.node", import.meta.url));
+  try {
+    loaded = createRequire(import.meta.url)(path2);
+  } catch (error) {
+    if (proc.env.VES_ROUTING_NATIVE === "1") throw error;
+  }
+  return loaded;
+}
+
+// packages/engineering-core/src/pcb/routing/planarSketch/constrainedDelaunayMesh.ts
 var cmp2 = (a, b) => a.xNm - b.xNm || a.yNm - b.yNm;
 var key = (p) => `${p.xNm}:${p.yNm}`;
 var edgeKey2 = (a, b) => `${Math.min(a, b)}:${Math.max(a, b)}`;
+var CDT_OPTIONS = { delaunay: true, interior: true, exterior: false, infinity: false };
+function triangulate(points2, edges2) {
+  const native = routingNative();
+  if (!native)
+    return (0, import_cdt2d.default)(
+      points2.map((p) => [p.xNm, p.yNm]),
+      edges2,
+      CDT_OPTIONS
+    );
+  const coords = new Float64Array(points2.length * 2);
+  points2.forEach((p, i) => {
+    coords[2 * i] = p.xNm;
+    coords[2 * i + 1] = p.yNm;
+  });
+  const flat = new Uint32Array(edges2.length * 2);
+  edges2.forEach((e, i) => {
+    flat[2 * i] = e[0];
+    flat[2 * i + 1] = e[1];
+  });
+  const cells = native.cdt2dInterior(coords, flat), out = new Array(cells.length / 3);
+  for (let i = 0; i < out.length; i++) out[i] = [cells[3 * i], cells[3 * i + 1], cells[3 * i + 2]];
+  return out;
+}
 var orient4 = (a, b, c) => (BigInt(b.xNm) - BigInt(a.xNm)) * (BigInt(c.yNm) - BigInt(a.yNm)) - (BigInt(b.yNm) - BigInt(a.yNm)) * (BigInt(c.xNm) - BigInt(a.xNm));
 var area = (ring) => ring.reduce((sum, p, i) => {
   const q = ring[(i + 1) % ring.length];
@@ -16278,6 +16491,92 @@ var area = (ring) => ring.reduce((sum, p, i) => {
 }, 0n);
 var points = (path2) => path2.map((p) => ({ xNm: p.X, yNm: p.Y }));
 var path = (ring) => ring.map((p) => ({ X: p.xNm, Y: p.yNm }));
+var flatPaths = (paths) => {
+  let n = 0;
+  for (const p of paths) n += p.length;
+  const coords = new Float64Array(2 * n), counts = new Uint32Array(paths.length);
+  let at = 0;
+  paths.forEach((p, i) => {
+    counts[i] = p.length;
+    for (const q of p) {
+      coords[at++] = q.X;
+      coords[at++] = q.Y;
+    }
+  });
+  return { coords, counts };
+};
+var unflatPaths = (r) => {
+  const out = [];
+  let at = 0;
+  for (const n of r.counts) {
+    const p = new Array(n);
+    for (let i = 0; i < n; i++, at++) p[i] = { X: r.coords[2 * at], Y: r.coords[2 * at + 1] };
+    out.push(p);
+  }
+  return out;
+};
+var comparingClipper = () => globalThis.process?.env.VES_ROUTING_NATIVE_COMPARE === "1";
+var samePaths = (what, got, want) => {
+  const shape2 = (p) => JSON.stringify(p?.map((q) => q.map((r) => [r.X, r.Y])) ?? null);
+  if (shape2(got) !== shape2(want)) throw new Error(`routing-native: clipper ${what} differs`);
+};
+var clipperOffset = (paths, delta, tolerance, open) => {
+  const reference = () => {
+    const result2 = [];
+    const op2 = new import_clipper_lib.default.ClipperOffset(2, tolerance);
+    op2.AddPaths(paths, import_clipper_lib.default.JoinType.jtRound, open ? import_clipper_lib.default.EndType.etOpenRound : import_clipper_lib.default.EndType.etClosedPolygon);
+    op2.Execute(result2, delta);
+    return result2;
+  };
+  const native = routingNative();
+  if (!native?.clipperOffset) return reference();
+  let result;
+  try {
+    const f = flatPaths(paths);
+    result = unflatPaths(native.clipperOffset(f.coords, f.counts, delta, tolerance, open));
+  } catch {
+    return reference();
+  }
+  if (comparingClipper()) samePaths("offset", result, reference());
+  return result;
+};
+var clipperDifference = (subject, clip) => {
+  const reference = () => {
+    const c = new import_clipper_lib.default.Clipper(), free = [];
+    c.AddPaths(subject, import_clipper_lib.default.PolyType.ptSubject, true);
+    c.AddPaths(clip, import_clipper_lib.default.PolyType.ptClip, true);
+    return c.Execute(import_clipper_lib.default.ClipType.ctDifference, free, import_clipper_lib.default.PolyFillType.pftNonZero, import_clipper_lib.default.PolyFillType.pftNonZero) ? free : null;
+  };
+  const native = routingNative();
+  if (!native?.clipperDifference) return reference();
+  let result;
+  try {
+    const s = flatPaths(subject), c = flatPaths(clip);
+    const r = native.clipperDifference(s.coords, s.counts, c.coords, c.counts);
+    result = r ? unflatPaths(r) : null;
+  } catch {
+    return reference();
+  }
+  if (comparingClipper()) samePaths("difference", result, reference());
+  return result;
+};
+var clipperClean = (paths, distance7) => {
+  const reference = () => import_clipper_lib.default.Clipper.CleanPolygons(
+    paths,
+    distance7
+  );
+  const native = routingNative();
+  if (!native?.clipperClean) return reference();
+  let result;
+  try {
+    const f = flatPaths(paths);
+    result = unflatPaths(native.clipperClean(f.coords, f.counts, distance7));
+  } catch {
+    return reference();
+  }
+  if (comparingClipper()) samePaths("clean", result, reference());
+  return result;
+};
 function normalizeRing(source2, check) {
   const ring = source2.map((p) => ({ ...p }));
   if (ring.length > 1 && key(ring[0]) === key(ring[ring.length - 1])) ring.pop();
@@ -16359,14 +16658,7 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
     const tolerance = input.approximationErrorNm;
     const offset = (paths, delta, open = false) => {
       check(paths.reduce((n, p) => n + p.length, 0));
-      const result = [];
-      const op2 = new import_clipper_lib.default.ClipperOffset(2, tolerance);
-      op2.AddPaths(
-        paths,
-        import_clipper_lib.default.JoinType.jtRound,
-        open ? import_clipper_lib.default.EndType.etOpenRound : import_clipper_lib.default.EndType.etClosedPolygon
-      );
-      op2.Execute(result, delta);
+      const result = clipperOffset(paths, delta, tolerance, open);
       account(
         result.reduce((n, p) => n + p.length, 0),
         0,
@@ -16486,16 +16778,8 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
       );
     }
     hooks.onPhase?.("BOOLEAN");
-    const clip = new import_clipper_lib.default.Clipper(), free = [];
-    clip.AddPaths(domain, import_clipper_lib.default.PolyType.ptSubject, true);
-    clip.AddPaths(obstacles, import_clipper_lib.default.PolyType.ptClip, true);
-    if (!clip.Execute(
-      import_clipper_lib.default.ClipType.ctDifference,
-      free,
-      import_clipper_lib.default.PolyFillType.pftNonZero,
-      import_clipper_lib.default.PolyFillType.pftNonZero
-    ))
-      throw new Error("nt10.boolean-failed");
+    const free = clipperDifference(domain, obstacles);
+    if (!free) throw new Error("nt10.boolean-failed");
     check();
     if (!free.length) throw new Error("nt10.empty-free-space");
     let rings = free.map((p) => normalizeRing(points(p), check)).sort((a, b) => cmp2(a[0], b[0]) || a.length - b.length);
@@ -16549,10 +16833,9 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
         hooks.stats.retriangulated += local.retriangulated;
       }
       usedIncremental = !!local;
-      const raw = local?.raw ?? (0, import_cdt2d.default)(
-        vertices.map((p) => [p.xNm, p.yNm]),
-        constraints.map((e) => e.vertexIds),
-        { delaunay: true, interior: true, exterior: false, infinity: false }
+      const raw = local?.raw ?? triangulate(
+        vertices,
+        constraints.map((e) => e.vertexIds)
       );
       check();
       account(vertices.length, raw.length);
@@ -16566,8 +16849,7 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
         throw error;
       hooks.onPhase?.("CLOSE_NECKS");
       const neck = Math.max(input.approximationErrorNm, input.minimumBoundaryGapNm * 4);
-      const clean = import_clipper_lib.default.Clipper.CleanPolygons;
-      const closed = clean(offset(free, -neck), 2 * input.minimumBoundaryGapNm + 2);
+      const closed = clipperClean(offset(free, -neck), 2 * input.minimumBoundaryGapNm + 2);
       check();
       if (!closed.length) throw new Error("nt10.empty-free-space");
       rings = closed.map((p) => normalizeRing(points(p), check)).sort((a, b) => cmp2(a[0], b[0]) || a.length - b.length);
@@ -16698,6 +16980,13 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
       if (!cells.length || new Set(cells.map((c) => c.join(":"))).size !== cells.length)
         throw new Error("nt10.empty-or-duplicate-triangle");
       const triangleEdges = /* @__PURE__ */ new Map();
+      const nativeInside = insideMany(
+        rings,
+        cells.map((c) => vertices[c[0]].xNm + vertices[c[1]].xNm + vertices[c[2]].xNm),
+        cells.map((c) => vertices[c[0]].yNm + vertices[c[1]].yNm + vertices[c[2]].yNm),
+        3,
+        check
+      );
       let actualArea = 0n;
       for (const [i, c] of cells.entries()) {
         check();
@@ -16706,7 +16995,8 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
           xNm: vertices[c[0]].xNm + vertices[c[1]].xNm + vertices[c[2]].xNm,
           yNm: vertices[c[0]].yNm + vertices[c[1]].yNm + vertices[c[2]].yNm
         };
-        if (!freeIndex.inside(sum.xNm, sum.yNm, 3, check)) throw new Error("nt10.triangle-outside-free-space");
+        if (nativeInside ? !nativeInside[i] : !freeIndex.inside(sum.xNm, sum.yNm, 3, check))
+          throw new Error("nt10.triangle-outside-free-space");
         for (let j = 0; j < 3; j++) {
           const a = c[j], b = c[(j + 1) % 3], k = edgeKey2(a, b), entry = triangleEdges.get(k) ?? { ids: [Math.min(a, b), Math.max(a, b)], cells: [] };
           entry.cells.push(i);
@@ -16795,6 +17085,12 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
           built.constraints.map(
             (c) => `${key(built.vertices[c.vertexIds[0]])}|${key(built.vertices[c.vertexIds[1]])}`
           )
+        ),
+        constraintCoords: Float64Array.from(
+          built.constraints.flatMap((c) => {
+            const a = built.vertices[c.vertexIds[0]], b = built.vertices[c.vertexIds[1]];
+            return [a.xNm, a.yNm, b.xNm, b.yNm];
+          })
         )
       });
     return finished;
@@ -16808,6 +17104,24 @@ function buildConstrainedDelaunayMesh(input, hooks = {}) {
     result.metrics = { work, elapsedMs: performance.now() - start, estimatedBytes };
     return result;
   }
+}
+function insideMany(rings, xs, ys, den, check) {
+  const native = routingNative();
+  if (!native) return null;
+  const total = rings.reduce((n, r) => n + r.length, 0), coords = new Float64Array(total * 2), offsets = new Uint32Array(rings.length + 1);
+  let at = 0;
+  rings.forEach((r, i) => {
+    offsets[i] = at;
+    for (const p of r) {
+      coords[2 * at] = p.xNm;
+      coords[2 * at + 1] = p.yNm;
+      at++;
+    }
+  });
+  offsets[rings.length] = at;
+  const result = native.ringsInsideMany(coords, offsets, Float64Array.from(xs), Float64Array.from(ys), den);
+  check(result.work);
+  return result.inside;
 }
 function ringBandIndex(rings) {
   const edges2 = rings.flatMap((r) => r.map((a, j) => [a, r[(j + 1) % r.length]]));
@@ -16895,6 +17209,53 @@ function segmentGrid(segments, gapNm) {
   };
 }
 function localRetriangulation(previous, vertices, constraints, rings, check) {
+  const native = routingNative();
+  if (!native || !previous.constraintCoords)
+    return localRetriangulationReference(previous, vertices, constraints, rings, check);
+  const flat = (points2) => {
+    const out = new Float64Array(points2.length * 2);
+    points2.forEach((p, i) => {
+      out[2 * i] = p.xNm;
+      out[2 * i + 1] = p.yNm;
+    });
+    return out;
+  };
+  const prevRaw = new Int32Array(previous.raw.length * 3);
+  previous.raw.forEach((t, i) => prevRaw.set(t, 3 * i));
+  const cons = new Uint32Array(constraints.length * 2);
+  constraints.forEach((c, i) => cons.set(c.vertexIds, 2 * i));
+  const offsets = new Uint32Array(rings.length + 1);
+  let at = 0;
+  rings.forEach((r, i) => {
+    offsets[i] = at;
+    at += r.length;
+  });
+  offsets[rings.length] = at;
+  const result = native.localRetriangulation(
+    flat(previous.vertices),
+    prevRaw,
+    previous.constraintCoords,
+    flat(vertices),
+    cons,
+    flat(rings.flat()),
+    offsets
+  );
+  check(result.work);
+  let got = null;
+  if (result.raw) {
+    const raw = new Array(result.raw.length / 3);
+    for (let i = 0; i < raw.length; i++) raw[i] = [result.raw[3 * i], result.raw[3 * i + 1], result.raw[3 * i + 2]];
+    got = { raw, kept: result.kept, retriangulated: result.retriangulated };
+  }
+  if (globalThis.process?.env.VES_ROUTING_NATIVE_COMPARE === "1") {
+    const want = localRetriangulationReference(previous, vertices, constraints, rings, () => {
+    });
+    if (JSON.stringify(got) !== JSON.stringify(want))
+      throw new Error("routing-native: localRetriangulation differs from the TypeScript reference");
+  }
+  return got;
+}
+function localRetriangulationReference(previous, vertices, constraints, rings, check) {
   const index = new Map(vertices.map((p, i) => [key(p), i]));
   const removed = /* @__PURE__ */ new Set();
   previous.vertices.forEach((p, i) => {
@@ -16999,10 +17360,9 @@ function localRetriangulation(previous, vertices, constraints, rings, check) {
   const localPoints = [...new Map([...regionEdges.values()].flat().map((p) => [key(p), p])).values()].sort(cmp2);
   const localIndex = new Map(localPoints.map((p, i) => [key(p), i]));
   if (localPoints.some((p) => !index.has(key(p)))) return null;
-  const localRaw = (0, import_cdt2d.default)(
-    localPoints.map((p) => [p.xNm, p.yNm]),
-    [...regionEdges.values()].map(([u, v]) => [localIndex.get(key(u)), localIndex.get(key(v))]),
-    { delaunay: true, interior: true, exterior: false, infinity: false }
+  const localRaw = triangulate(
+    localPoints,
+    [...regionEdges.values()].map(([u, v]) => [localIndex.get(key(u)), localIndex.get(key(v))])
   );
   check(localPoints.length);
   const kept = previous.raw.filter((_, ti) => !cavity.has(ti)).map((t) => t.map((i) => index.get(key(previous.vertices[i]))));
@@ -17248,10 +17608,10 @@ function keptComponents(model, obstacles, minimumGateNm, check = () => {
   const removed = /* @__PURE__ */ new Set();
   for (const triangle of mesh.triangles) {
     check();
-    const corners = triangle.vertexIds.map((i) => mesh.vertices[i]);
-    const box2 = boxOf2(corners);
+    const corners2 = triangle.vertexIds.map((i) => mesh.vertices[i]);
+    const box2 = boxOf2(corners2);
     for (const o of grown)
-      if (boxesMeet(box2, o.box) && triangleSegmentDistance(corners, o.start, o.end) <= o.radiusNm) {
+      if (boxesMeet(box2, o.box) && triangleSegmentDistance(corners2, o.start, o.end) <= o.radiusNm) {
         removed.add(triangle.id);
         break;
       }
@@ -18634,6 +18994,60 @@ function createSeparationCheck(context) {
     }
     return reach.exits.get(key7);
   };
+  const viaSitesReference = (reach, component, diameterNm, target) => {
+    const { mesh, topology } = reach.model;
+    const inRegion = (id2) => reach.components.get(id2) === component;
+    return [
+      ...topology.nodes.filter((n) => inRegion(n.triangleId)).map((n) => n.position),
+      ...topology.gates.filter((g) => g.triangleIds.some(inRegion)).flatMap((g) => {
+        const a = mesh.vertices[g.vertexIds[0]], b = mesh.vertices[g.vertexIds[1]];
+        const n = Math.max(1, Math.floor(Math.hypot(b.xNm - a.xNm, b.yNm - a.yNm) / diameterNm));
+        return Array.from({ length: n }, (_, k) => ({
+          xNm: a.xNm + (b.xNm - a.xNm) * (k + 0.5) / n,
+          yNm: a.yNm + (b.yNm - a.yNm) * (k + 0.5) / n
+        }));
+      })
+    ].map((p) => ({ xNm: Math.round(p.xNm), yNm: Math.round(p.yNm) })).sort(
+      (p, q) => Math.hypot(p.xNm - target.xNm, p.yNm - target.yNm) - Math.hypot(q.xNm - target.xNm, q.yNm - target.yNm)
+    );
+  };
+  const nativeSites = /* @__PURE__ */ new WeakMap();
+  const viaSites = (reach, component, diameterNm, target) => {
+    const native = routingNative();
+    if (!native?.ViaSites) return viaSitesReference(reach, component, diameterNm, target);
+    let index = nativeSites.get(reach.model);
+    if (!index) {
+      const { mesh, topology } = reach.model;
+      const region = (id2) => reach.components.get(id2) ?? -1;
+      const nodes = topology.nodes, gates = topology.gates;
+      const nodeXY = new Float64Array(2 * nodes.length), nodeRegion = new Int32Array(nodes.length), gateXY = new Float64Array(4 * gates.length), gateRegions = new Int32Array(2 * gates.length);
+      nodes.forEach((n, i) => {
+        nodeXY[2 * i] = n.position.xNm;
+        nodeXY[2 * i + 1] = n.position.yNm;
+        nodeRegion[i] = region(n.triangleId);
+      });
+      gates.forEach((g, i) => {
+        const a = mesh.vertices[g.vertexIds[0]], b = mesh.vertices[g.vertexIds[1]];
+        gateXY.set([a.xNm, a.yNm, b.xNm, b.yNm], 4 * i);
+        gateRegions[2 * i] = region(g.triangleIds[0]);
+        gateRegions[2 * i + 1] = g.triangleIds.length > 1 ? region(g.triangleIds[1]) : -1;
+      });
+      index = new native.ViaSites(nodeXY, nodeRegion, gateXY, gateRegions);
+      nativeSites.set(reach.model, index);
+    }
+    const flat = index.sites(component, diameterNm, target.xNm, target.yNm);
+    const sites = new Array(flat.length / 2);
+    for (let i = 0; i < sites.length; i++) sites[i] = { xNm: flat[2 * i], yNm: flat[2 * i + 1] };
+    if (globalThis.process?.env.VES_ROUTING_NATIVE_COMPARE === "1") {
+      const seen = /* @__PURE__ */ new Set();
+      const want = viaSitesReference(reach, component, diameterNm, target).filter((p) => {
+        const k = `${p.xNm}:${p.yNm}`;
+        return !seen.has(k) && !!seen.add(k);
+      });
+      if (JSON.stringify(want) !== JSON.stringify(sites)) throw new Error("routing-native: via sites differ");
+    }
+    return sites;
+  };
   const reachable = (document2, branch, deadlineMs, cache2) => {
     let unknown3 = false;
     for (const layer of document2.board.copperLayers) {
@@ -18672,21 +19086,7 @@ function createSeparationCheck(context) {
       const next = [];
       for (const region of frontier) {
         const reach = reachOn(document2, region.layer, branch, deadlineMs, cache2);
-        const { mesh, topology } = reach.model;
-        const inRegion = (id2) => reach.components.get(id2) === region.component;
-        const sites = [
-          ...topology.nodes.filter((n) => inRegion(n.triangleId)).map((n) => n.position),
-          ...topology.gates.filter((g) => g.triangleIds.some(inRegion)).flatMap((g) => {
-            const a = mesh.vertices[g.vertexIds[0]], b = mesh.vertices[g.vertexIds[1]];
-            const n = Math.max(1, Math.floor(Math.hypot(b.xNm - a.xNm, b.yNm - a.yNm) / via.diameterNm));
-            return Array.from({ length: n }, (_, k) => ({
-              xNm: a.xNm + (b.xNm - a.xNm) * (k + 0.5) / n,
-              yNm: a.yNm + (b.yNm - a.yNm) * (k + 0.5) / n
-            }));
-          })
-        ].map((p) => ({ xNm: Math.round(p.xNm), yNm: Math.round(p.yNm) })).sort(
-          (p, q) => Math.hypot(p.xNm - target.xNm, p.yNm - target.yNm) - Math.hypot(q.xNm - target.xNm, q.yNm - target.yNm)
-        );
+        const sites = viaSites(reach, region.component, via.diameterNm, target);
         const tried = /* @__PURE__ */ new Set();
         for (const site of sites) {
           if (performance.now() >= deadlineMs) return null;
@@ -20205,6 +20605,93 @@ var Grid = class _Grid {
   }
 };
 function spacePlan(input) {
+  const native = routingNative();
+  if (!native) return spacePlanReference(input);
+  if (globalThis.process?.env.VES_ROUTING_NATIVE_COMPARE === "1") {
+    const got = spacePlanNative(native, input), want = spacePlanReference(input);
+    const flat = (r) => JSON.stringify([[...r.lines], r.tight, r.sweeps]);
+    if (flat(got) !== flat(want)) throw new Error("routing-native: spacePlan differs from the TypeScript reference");
+    return got;
+  }
+  return spacePlanNative(native, input);
+}
+function spacePlanNative(native, input) {
+  const { lines, mayMeet, check = () => {
+  } } = input, layers = [...input.walls.keys()], layerIndex = new Map(layers.map((l, i) => [l, i]));
+  if (lines.some((l) => l.pieces.some((p) => !layerIndex.has(p.layer)))) return spacePlanReference(input);
+  const n = lines.length, nets = /* @__PURE__ */ new Map();
+  const lineData = new Float64Array(6 * n), linePieces = new Uint32Array(n), pieces = [], points2 = [];
+  lines.forEach((l, i) => {
+    if (!nets.has(l.netId)) nets.set(l.netId, nets.size);
+    lineData.set(
+      [l.widthNm, l.clearanceNm, l.viaDiameterNm ?? NaN, l.fixed ? 1 : 0, l.heldEnds, nets.get(l.netId)],
+      6 * i
+    );
+    linePieces[i] = l.pieces.length;
+    for (const p of l.pieces) {
+      pieces.push(layerIndex.get(p.layer), p.points.length);
+      for (const q of p.points) points2.push(q.xNm, q.yNm);
+    }
+  });
+  const wallOffsets = new Uint32Array(layers.length + 1), walls = [];
+  layers.forEach((layer, i) => {
+    wallOffsets[i] = walls.length / 4;
+    for (const [p, q] of input.walls.get(layer)) walls.push(p.xNm, p.yNm, q.xNm, q.yNm);
+  });
+  wallOffsets[layers.length] = walls.length / 4;
+  const ids = [...nets.keys()], pairs = new Map(
+    ids.map((a) => [a, new Map(ids.map((b) => [b, input.clearanceNm(a, b) + ROOM_TOLERANCE_NM]))])
+  );
+  const clearest = Math.max(0, ...[...pairs.values()].flatMap((m) => [...m.values()]));
+  const meets = new Uint8Array(n * n), clearance = new Float64Array(n * n);
+  for (let a = 0; a < n; a++)
+    for (let b = 0; b < n; b++) {
+      meets[a * n + b] = lines[a] === lines[b] || mayMeet(lines[a], lines[b]) ? 1 : 0;
+      clearance[a * n + b] = pairs.get(lines[a].netId).get(lines[b].netId);
+    }
+  const out = native.spacePlan(
+    {
+      lineData,
+      linePieces,
+      pieces: Uint32Array.from(pieces),
+      points: Float64Array.from(points2),
+      layerCount: layers.length,
+      wallOffsets,
+      walls: Float64Array.from(walls),
+      wallWidthNm: input.wallWidthNm,
+      wallClearanceNm: input.wallClearanceNm,
+      meets,
+      clearance,
+      clearest
+    },
+    check
+  );
+  let piece = 0, at = 0;
+  const spaced = new Map(
+    lines.map((line) => [
+      line.id,
+      line.pieces.map((p) => {
+        const count2 = out.pieceCounts[piece++], pts = [];
+        for (let k = 0; k < count2; k++, at++) pts.push({ xNm: out.points[2 * at], yNm: out.points[2 * at + 1] });
+        return { layer: p.layer, points: pts };
+      })
+    ])
+  );
+  const tight = [];
+  for (let i = 0; i < out.tight.length; i += 7) {
+    const [a, b, layer, gapNm, needNm, x, y] = out.tight.subarray(i, i + 7);
+    tight.push({
+      a: lines[a].id,
+      b: b < 0 ? null : lines[b].id,
+      layer: layers[layer],
+      gapNm,
+      needNm,
+      at: { xNm: x, yNm: y }
+    });
+  }
+  return { lines: spaced, tight, sweeps: out.sweeps };
+}
+function spacePlanReference(input) {
   const { lines, mayMeet, check = () => {
   } } = input, layers = [...input.walls.keys()];
   const chains = lines.map((line, index2) => {
@@ -21116,6 +21603,73 @@ function createMeshWirePaths(input) {
         if (!st.wire.via || index < 0) return plain;
         return plain + PREFERRED_DIRECTION_PRICE * (index % 2 === 0 ? Math.abs(q.yNm - p.yNm) : Math.abs(q.xNm - p.xNm));
       };
+      const nativeLayerIds = /* @__PURE__ */ new Map();
+      const nativeLayer = (layer) => {
+        let id2 = nativeLayerIds.get(layer);
+        if (id2 === void 0) nativeLayerIds.set(layer, id2 = nativeLayerIds.size);
+        return id2;
+      };
+      let nativeLayerList = null;
+      const nativeLayers = () => nativeLayerList ??= Uint32Array.from(layers.map(nativeLayer));
+      let nativeGraph;
+      const netNumbers = /* @__PURE__ */ new Map();
+      const netNumber = (net) => {
+        let n = netNumbers.get(net);
+        if (n === void 0) netNumbers.set(net, n = netNumbers.size);
+        return n;
+      };
+      const nativeRouteGraph = () => {
+        if (nativeGraph !== void 0) return nativeGraph;
+        nativeGraph = null;
+        const native = routingNative();
+        if (!native?.RouteGraph) return nativeGraph;
+        const nodeId = /* @__PURE__ */ new Map(), nodes = [], centres = [];
+        const nodeOf = (layer, triangle, centre) => {
+          const k = `${graph[layer].layer}|${triangle}`;
+          let id2 = nodeId.get(k);
+          if (id2 === void 0) {
+            nodeId.set(k, id2 = nodes.length);
+            nodes.push([layer, triangle]);
+            centres.push(centre?.xNm ?? NaN, centre?.yNm ?? NaN);
+          }
+          return id2;
+        };
+        graph.forEach((g, l) => {
+          for (const n of g.mesh.model.topology.nodes) nodeOf(l, n.triangleId, g.centre.get(n.triangleId));
+        });
+        const layerIndex = new Map(graph.map((g, l) => [g.layer, l]));
+        const gates = [...gateAt.keys()], gateIndex = new Map(gates.map((id2, i) => [id2, i]));
+        const gateLayer = new Uint32Array(gates.length), gateTri = new Uint32Array(2 * gates.length), gateSpan = new Float64Array(gates.length);
+        gates.forEach((id2, i) => {
+          const info = gateAt.get(id2), l = layerIndex.get(info.layer);
+          gateLayer[i] = l;
+          gateTri[2 * i] = nodeOf(l, info.triangles[0], byLayer.get(info.layer).centre.get(info.triangles[0]));
+          gateTri[2 * i + 1] = nodeOf(l, info.triangles[1], byLayer.get(info.layer).centre.get(info.triangles[1]));
+          gateSpan[i] = span.get(id2) ?? 0;
+        });
+        const offsets = new Uint32Array(nodes.length + 1), list = [];
+        nodes.forEach(([l, t], i) => {
+          for (const id2 of gatesOfTriangle.get(`${graph[l].layer}|${t}`) ?? []) list.push(gateIndex.get(id2));
+          offsets[i + 1] = list.length;
+        });
+        nativeGraph = {
+          graph: new native.RouteGraph(
+            Uint32Array.from(nodes.map(([l]) => l)),
+            Float64Array.from(centres),
+            gateLayer,
+            gateTri,
+            gateSpan,
+            offsets,
+            Uint32Array.from(list),
+            Int32Array.from(graph.map((g) => layers.indexOf(g.layer))),
+            Uint32Array.from(graph.map((g) => nativeLayer(g.layer)))
+          ),
+          nodeId,
+          nodes,
+          gates
+        };
+        return nativeGraph;
+      };
       const route = (st, presentFactor, hard = false, others) => {
         const crossing = (layer, a, b) => {
           if (!others) return 0;
@@ -21136,143 +21690,255 @@ function createMeshWirePaths(input) {
           0,
           st.wire.widthNm - reference.widthNm + 2 * (st.wire.clearanceNm - reference.clearanceNm)
         );
-        const steps = /* @__PURE__ */ new Map(), distance7 = /* @__PURE__ */ new Map(), previous = /* @__PURE__ */ new Map();
-        const leftNm = (p) => {
-          let least = Infinity;
-          for (const g of st.goals) least = Math.min(least, far(p, g.point) + g.cost);
-          return least * (1 - 1e-9);
-        };
-        const heap = [];
-        const push = (key7, cost, total) => {
-          heap.push({ key: key7, cost, total });
-          let i = heap.length - 1;
-          while (i > 0) {
-            const up = i - 1 >> 1;
-            if (heap[up].total <= heap[i].total) break;
-            [heap[up], heap[i]] = [heap[i], heap[up]];
-            i = up;
-          }
-        };
-        const pop = () => {
-          const top = heap[0], last = heap.pop();
-          if (heap.length) {
-            heap[0] = last;
-            let i = 0;
-            for (; ; ) {
-              const l = 2 * i + 1, r = l + 1;
-              let m = i;
-              if (l < heap.length && heap[l].total < heap[m].total) m = l;
-              if (r < heap.length && heap[r].total < heap[m].total) m = r;
-              if (m === i) break;
-              [heap[m], heap[i]] = [heap[i], heap[m]];
-              i = m;
-            }
-          }
-          return top;
-        };
-        let best = others?.belowNm ?? Infinity;
-        const relax = (step, cost, from) => {
-          if (!Number.isFinite(cost) || cost >= (distance7.get(step.key) ?? Infinity)) return;
-          const total = cost + leftNm(step.at);
-          if (total >= best) return;
-          distance7.set(step.key, cost);
-          steps.set(step.key, step);
-          if (from) previous.set(step.key, from);
-          else previous.delete(step.key);
-          push(step.key, cost, total);
-        };
         const through = (gate, length7) => {
           const others2 = usedByOthers(gate, st), cap = roomFor(gate, st.demand);
           if (hard) return others2 + st.demand - cap > 1e-9 ? Infinity : length7;
           return length7 + presentFactor * gatePrice(gate) * Math.max(0, others2 + st.demand - cap);
         };
-        for (const s of st.starts) {
-          const [layer, triangle] = s.node.split("|");
-          relax(
-            {
-              key: `start|${s.node}|${s.point.xNm}:${s.point.yNm}`,
-              layer,
-              triangle,
-              at: s.point,
-              gate: null,
-              via: false,
-              vias: 0
-            },
-            (st.exclusive ? through(exitOf(s), s.cost) : s.cost) + crossing(layer, s.centre, s.point),
-            null
-          );
-        }
-        const crossesOwnStart = (key7, here, goal) => {
-          let first = key7;
-          for (let k = previous.get(first); k; k = previous.get(k)) first = k;
-          const from = steps.get(first);
-          if (from.layer !== here.layer) return false;
-          const start = st.starts.find((e) => e.point.xNm === from.at.xNm && e.point.yNm === from.at.yNm);
-          return !!start && crossingPoints([start.centre, start.point], [here.at, goal.point, goal.centre]).length > 0;
+        const searchTs = () => {
+          const steps = /* @__PURE__ */ new Map(), distance7 = /* @__PURE__ */ new Map(), previous = /* @__PURE__ */ new Map();
+          const leftNm = (p) => {
+            let least = Infinity;
+            for (const g of st.goals) least = Math.min(least, far(p, g.point) + g.cost);
+            return least * (1 - 1e-9);
+          };
+          const heap = [];
+          const push = (key7, cost, total) => {
+            heap.push({ key: key7, cost, total });
+            let i = heap.length - 1;
+            while (i > 0) {
+              const up = i - 1 >> 1;
+              if (heap[up].total <= heap[i].total) break;
+              [heap[up], heap[i]] = [heap[i], heap[up]];
+              i = up;
+            }
+          };
+          const pop = () => {
+            const top = heap[0], last = heap.pop();
+            if (heap.length) {
+              heap[0] = last;
+              let i = 0;
+              for (; ; ) {
+                const l = 2 * i + 1, r = l + 1;
+                let m = i;
+                if (l < heap.length && heap[l].total < heap[m].total) m = l;
+                if (r < heap.length && heap[r].total < heap[m].total) m = r;
+                if (m === i) break;
+                [heap[m], heap[i]] = [heap[i], heap[m]];
+                i = m;
+              }
+            }
+            return top;
+          };
+          let best2 = others?.belowNm ?? Infinity;
+          const relax = (step, cost, from) => {
+            if (!Number.isFinite(cost) || cost >= (distance7.get(step.key) ?? Infinity)) return;
+            const total = cost + leftNm(step.at);
+            if (total >= best2) return;
+            distance7.set(step.key, cost);
+            steps.set(step.key, step);
+            if (from) previous.set(step.key, from);
+            else previous.delete(step.key);
+            push(step.key, cost, total);
+          };
+          for (const s of st.starts) {
+            const [layer, triangle] = s.node.split("|");
+            relax(
+              {
+                key: `start|${s.node}|${s.point.xNm}:${s.point.yNm}`,
+                layer,
+                triangle,
+                at: s.point,
+                gate: null,
+                via: false,
+                vias: 0
+              },
+              (st.exclusive ? through(exitOf(s), s.cost) : s.cost) + crossing(layer, s.centre, s.point),
+              null
+            );
+          }
+          const crossesOwnStart = (key7, here, goal) => {
+            let first = key7;
+            for (let k = previous.get(first); k; k = previous.get(k)) first = k;
+            const from = steps.get(first);
+            if (from.layer !== here.layer) return false;
+            const start = st.starts.find((e) => e.point.xNm === from.at.xNm && e.point.yNm === from.at.yNm);
+            return !!start && crossingPoints([start.centre, start.point], [here.at, goal.point, goal.centre]).length > 0;
+          };
+          let reached = null, visits = 0;
+          while (heap.length) {
+            const { key: key7, cost, total: least } = pop();
+            if (least >= best2) break;
+            if (cost > (distance7.get(key7) ?? Infinity)) continue;
+            if (++visits > 6e5) break;
+            const here = steps.get(key7), node = `${here.layer}|${here.triangle}`;
+            const goal = goalOf.get(node);
+            if (goal) {
+              const total = cost + stepNm(here.layer, here.at, goal.point) + crossing(here.layer, here.at, goal.point) + crossing(here.layer, goal.point, goal.centre) + (st.exclusive ? through(exitOf(goal), goal.cost) : goal.cost);
+              if (total < best2 && !crossesOwnStart(key7, here, goal)) {
+                best2 = total;
+                reached = key7;
+              }
+            }
+            for (const gate of gatesOfTriangle.get(node) ?? []) {
+              if (gate === here.gate || extra && (span.get(gate) ?? 0) < extra) continue;
+              const info = gateAt.get(gate), other = info.triangles[0] === here.triangle ? info.triangles[1] : info.triangles[0];
+              for (const { at, k } of gateCrossings(gate, st.a?.netId ?? st.wire.id, st.wire.widthNm, !!others?.beside)) {
+                const next = `${gate}#${k}|${other}|${here.vias}`, plain = cost + through(gate, stepNm(here.layer, here.at, at));
+                if (plain >= best2 || plain >= (distance7.get(next) ?? Infinity)) continue;
+                relax(
+                  {
+                    key: next,
+                    layer: here.layer,
+                    triangle: other,
+                    at,
+                    gate,
+                    via: false,
+                    vias: here.vias,
+                    lastVia: here.lastVia
+                  },
+                  plain + crossing(here.layer, here.at, at),
+                  key7
+                );
+              }
+            }
+            if (!st.wire.via || graph.length < 2 || here.via || here.vias >= (st.wire.via.maximum ?? Infinity)) continue;
+            const g = byLayer.get(here.layer), c = g.centre.get(here.triangle);
+            const sites = [{ xNm: Math.round(c.xNm), yNm: Math.round(c.yNm) }];
+            if (here.gate) sites.push({ xNm: Math.round(here.at.xNm), yNm: Math.round(here.at.yNm) });
+            const viaPitch = st.wire.via.diameterNm + st.wire.clearanceNm;
+            for (const site of sites) {
+              if (here.lastVia && far(site, here.lastVia) < viaPitch) continue;
+              const plain = cost + stepNm(here.layer, here.at, site) + viaCostNm(st);
+              if (plain >= best2) continue;
+              const landings = graph.flatMap((o2) => {
+                const t = o2 === g ? null : located(o2.key, o2.mesh.model, site);
+                const next = `via|${o2.layer}|${t}|${site.xNm}:${site.yNm}|${here.vias + 1}`;
+                return t && plain < (distance7.get(next) ?? Infinity) ? [{ layer: o2.layer, triangle: t, key: next }] : [];
+              });
+              if (!landings.length || !viaFits(site, st.a.netId, st.wire.via)) continue;
+              const nearOthers = others ? others.near(site, st.wire.via.diameterNm / 2 + st.wire.clearanceNm + reference.widthNm / 2) : 0, nearPending = others?.pendingNear ? others.pendingNear(site, st.wire.via.diameterNm / 2 + st.wire.clearanceNm + reference.widthNm / 2) : 0, onOthers = (nearOthers ? nearOthers * others.costNm : 0) + (nearPending ? nearPending * others.pendingCostNm : 0);
+              const toSite = crossing(here.layer, here.at, site);
+              for (const landing of landings)
+                relax(
+                  { ...landing, at: site, gate: null, via: true, vias: here.vias + 1, lastVia: site },
+                  plain + onOthers + toSite,
+                  key7
+                );
+            }
+          }
+          if (!reached) return { best: best2, path: null };
+          const path3 = [];
+          for (let k = reached; k; k = previous.get(k)) path3.unshift(steps.get(k));
+          return { best: best2, path: path3 };
         };
-        let reached = null, visits = 0;
-        while (heap.length) {
-          const { key: key7, cost, total: least } = pop();
-          if (least >= best) break;
-          if (cost > (distance7.get(key7) ?? Infinity)) continue;
-          if (++visits > 6e5) break;
-          const here = steps.get(key7), node = `${here.layer}|${here.triangle}`;
-          const goal = goalOf.get(node);
-          if (goal) {
-            const total = cost + stepNm(here.layer, here.at, goal.point) + crossing(here.layer, here.at, goal.point) + crossing(here.layer, goal.point, goal.centre) + (st.exclusive ? through(exitOf(goal), goal.cost) : goal.cost);
-            if (total < best && !crossesOwnStart(key7, here, goal)) {
-              best = total;
-              reached = key7;
-            }
+        const searchNative = () => {
+          const ng = others && !others.native ? null : nativeRouteGraph();
+          if (!ng) return null;
+          const idOf = (node) => {
+            const id2 = ng.nodeId.get(node);
+            if (id2 === void 0) throw new Error(`routing-native: node ${node}`);
+            return id2;
+          };
+          const layerOf = (node) => node.slice(0, node.indexOf("|"));
+          const starts = new Float64Array(4 * st.starts.length);
+          st.starts.forEach((s, i) => {
+            starts.set(
+              [
+                idOf(s.node),
+                s.point.xNm,
+                s.point.yNm,
+                (st.exclusive ? through(exitOf(s), s.cost) : s.cost) + crossing(layerOf(s.node), s.centre, s.point)
+              ],
+              4 * i
+            );
+          });
+          const goals = new Float64Array(6 * st.goals.length);
+          st.goals.forEach((g, i) => {
+            goals.set(
+              [
+                idOf(g.node),
+                g.point.xNm,
+                g.point.yNm,
+                g.cost,
+                crossing(layerOf(g.node), g.point, g.centre),
+                st.exclusive ? through(exitOf(g), g.cost) : g.cost
+              ],
+              6 * i
+            );
+          });
+          const nx = others?.native, own = reference.widthNm / 2;
+          const params = Float64Array.from([
+            presentFactor,
+            hard ? 1 : 0,
+            st.demand,
+            extra,
+            others?.belowNm ?? Infinity,
+            st.wire.via ? 1 : 0,
+            st.wire.via?.maximum ?? Infinity,
+            st.wire.via?.diameterNm ?? 0,
+            st.wire.clearanceNm,
+            reference.widthNm,
+            viaCostNm(st),
+            others ? 1 : 0,
+            others?.costNm ?? 0,
+            others?.softCostNm || 0,
+            others?.pendingCrossings ? 1 : 0,
+            others?.pendingCostNm ?? NaN,
+            nx?.trails ? 1 : 0,
+            PREFERRED_DIRECTION_PRICE,
+            own,
+            nx ? widestLaid(own) : own,
+            nx?.place ? 1 : 0,
+            netNumber(st.a?.netId ?? "")
+          ]);
+          const net = st.a?.netId ?? st.wire.id, beside = !!others?.beside;
+          const result = ng.graph.search(
+            params,
+            starts,
+            goals,
+            nx?.grid ?? null,
+            nx?.weight ? Float64Array.from(nx.ownerIds, nx.weight) : null,
+            nativeLayers(),
+            (gi) => {
+              const gate = ng.gates[gi];
+              const out2 = [usedByOthers(gate, st), roomFor(gate, st.demand), gatePrice(gate)];
+              for (const { at, k } of gateCrossings(gate, net, st.wire.widthNm, beside)) out2.push(at.xNm, at.yNm, k);
+              return out2;
+            },
+            (l, x, y) => {
+              const o2 = graph[l], t = located(o2.key, o2.mesh.model, { xNm: x, yNm: y });
+              return t ? idOf(`${o2.layer}|${t}`) : -1;
+            },
+            (x, y) => viaFits({ xNm: x, yNm: y }, st.a.netId, st.wire.via),
+            (fx, fy, hx, hy, gi) => {
+              const goal = st.goals[gi], start = st.starts.find((e) => e.point.xNm === fx && e.point.yNm === fy);
+              return !!start && crossingPoints([start.centre, start.point], [{ xNm: hx, yNm: hy }, goal.point, goal.centre]).length > 0;
+            },
+            nx?.place ? (l, ax, ay, bx, by) => nx.place(graph[l].layer, { xNm: ax, yNm: ay }, { xNm: bx, yNm: by }) : null
+          );
+          if (!result.path.length) return { best: result.best, path: null };
+          const path3 = [];
+          for (let i = 0; i < result.path.length; i += 6) {
+            const [l, triangle] = ng.nodes[result.path[i]], layer = graph[l].layer, at = { xNm: result.path[i + 1], yNm: result.path[i + 2] }, gi = result.path[i + 3], gate = gi < 0 ? null : ng.gates[gi], via = result.path[i + 4] === 1, vias2 = result.path[i + 5];
+            path3.push({ key: "", layer, triangle, at, gate, via, vias: vias2 });
           }
-          for (const gate of gatesOfTriangle.get(node) ?? []) {
-            if (gate === here.gate || extra && (span.get(gate) ?? 0) < extra) continue;
-            const info = gateAt.get(gate), other = info.triangles[0] === here.triangle ? info.triangles[1] : info.triangles[0];
-            for (const { at, k } of gateCrossings(gate, st.a?.netId ?? st.wire.id, st.wire.widthNm, !!others?.beside)) {
-              const next = `${gate}#${k}|${other}|${here.vias}`, plain = cost + through(gate, stepNm(here.layer, here.at, at));
-              if (plain >= best || plain >= (distance7.get(next) ?? Infinity)) continue;
-              relax(
-                {
-                  key: next,
-                  layer: here.layer,
-                  triangle: other,
-                  at,
-                  gate,
-                  via: false,
-                  vias: here.vias,
-                  lastVia: here.lastVia
-                },
-                plain + crossing(here.layer, here.at, at),
-                key7
-              );
-            }
-          }
-          if (!st.wire.via || graph.length < 2 || here.via || here.vias >= (st.wire.via.maximum ?? Infinity)) continue;
-          const g = byLayer.get(here.layer), c = g.centre.get(here.triangle);
-          const sites = [{ xNm: Math.round(c.xNm), yNm: Math.round(c.yNm) }];
-          if (here.gate) sites.push({ xNm: Math.round(here.at.xNm), yNm: Math.round(here.at.yNm) });
-          const viaPitch = st.wire.via.diameterNm + st.wire.clearanceNm;
-          for (const site of sites) {
-            if (here.lastVia && far(site, here.lastVia) < viaPitch) continue;
-            const plain = cost + stepNm(here.layer, here.at, site) + viaCostNm(st);
-            if (plain >= best) continue;
-            const landings = graph.flatMap((o2) => {
-              const t = o2 === g ? null : located(o2.key, o2.mesh.model, site);
-              const next = `via|${o2.layer}|${t}|${site.xNm}:${site.yNm}|${here.vias + 1}`;
-              return t && plain < (distance7.get(next) ?? Infinity) ? [{ layer: o2.layer, triangle: t, key: next }] : [];
-            });
-            if (!landings.length || !viaFits(site, st.a.netId, st.wire.via)) continue;
-            const nearOthers = others ? others.near(site, st.wire.via.diameterNm / 2 + st.wire.clearanceNm + reference.widthNm / 2) : 0, nearPending = others?.pendingNear ? others.pendingNear(site, st.wire.via.diameterNm / 2 + st.wire.clearanceNm + reference.widthNm / 2) : 0, onOthers = (nearOthers ? nearOthers * others.costNm : 0) + (nearPending ? nearPending * others.pendingCostNm : 0);
-            const toSite = crossing(here.layer, here.at, site);
-            for (const landing of landings)
-              relax(
-                { ...landing, at: site, gate: null, via: true, vias: here.vias + 1, lastVia: site },
-                plain + onOthers + toSite,
-                key7
-              );
-          }
+          return { best: result.best, path: path3 };
+        };
+        const comparing = globalThis.process?.env.VES_ROUTING_NATIVE_COMPARE === "1";
+        const viaNative = searchNative();
+        const found = viaNative ?? searchTs();
+        if (comparing && viaNative) {
+          const reference2 = searchTs();
+          const shape2 = (f) => JSON.stringify([
+            f.best,
+            f.path?.map((p) => [p.layer, p.triangle, p.at.xNm, p.at.yNm, p.gate, p.via, p.vias]) ?? null
+          ]);
+          if (shape2(found) !== shape2(reference2))
+            throw new Error(`routing-native: route differs for ${st.wire.id}: ${shape2(found)} vs ${shape2(reference2)}`);
         }
-        if (!reached) {
+        const { best, path: path2 } = found;
+        if (!path2) {
           st.chain = null;
           st.gates = [];
           st.trail = [];
@@ -21280,8 +21946,6 @@ function createMeshWirePaths(input) {
           st.lengthNm = Infinity;
           return Infinity;
         }
-        const path2 = [];
-        for (let k = reached; k; k = previous.get(k)) path2.unshift(steps.get(k));
         const chain = [];
         let lengthNm2 = 0;
         for (let i = 0; i < path2.length; i++) {
@@ -21531,6 +22195,17 @@ function createMeshWirePaths(input) {
           (p) => st.trail.some((sg) => sg.points.slice(1).some((q, k) => atPlace(p, sg.layer, sg.points[k], q)))
         )
       );
+      let nativeHits = new Int32Array(1024);
+      let widestFor = null;
+      const widestLaid = (own) => {
+        if (!widestFor || widestFor.list !== laidSegments || widestFor.own !== own || widestFor.length > laidSegments.length)
+          widestFor = { list: laidSegments, length: 0, own, widest: own };
+        let widest = widestFor.widest;
+        for (let i = widestFor.length; i < laidSegments.length; i++) widest = Math.max(widest, laidSegments[i].halfNm);
+        widestFor.length = laidSegments.length;
+        widestFor.widest = widest;
+        return widest;
+      };
       const crossingIndex = (self2, softPour = false, pendingApart = false, measuring = false, held, weight, trails = false) => {
         const CELL3 = 1e6, cells = /* @__PURE__ */ new Map(), softCells = /* @__PURE__ */ new Map(), pendingCells = /* @__PURE__ */ new Map();
         const viaCells = /* @__PURE__ */ new Map();
@@ -21540,6 +22215,30 @@ function createMeshWirePaths(input) {
             for (let y = Math.floor((Math.min(a.yNm, b.yNm) - pad) / CELL3); y <= Math.floor((Math.max(a.yNm, b.yNm) + pad) / CELL3); y++)
               keys2.push(`${layer}|${x}|${y}`);
           return keys2;
+        };
+        const native = routingNative(), grid = native ? new native.CrossingGrid() : null;
+        const ownerIds = [], ownerIndex = /* @__PURE__ */ new Map();
+        const ownerOf = (owner) => {
+          if (owner === void 0) return -1;
+          let i = ownerIndex.get(owner);
+          if (i === void 0) ownerIndex.set(owner, i = ownerIds.push(owner) - 1);
+          return i;
+        };
+        const bucketOf = (from) => from === cells ? 0 : from === softCells ? 1 : 2;
+        const nativeSegments = [];
+        const put = (into, layer, seg) => {
+          if (grid)
+            nativeSegments.push(
+              bucketOf(into),
+              nativeLayer(layer),
+              seg.a.xNm,
+              seg.a.yNm,
+              seg.b.xNm,
+              seg.b.yNm,
+              seg.halfNm ?? NaN,
+              ownerOf(seg.owner)
+            );
+          else for (const k of cellsOf(layer, seg.a, seg.b)) (into.get(k) ?? into.set(k, []).get(k)).push(seg);
         };
         const selfNet = self2.a?.netId ?? self2.wire.id;
         for (const st of state) {
@@ -21553,28 +22252,27 @@ function createMeshWirePaths(input) {
             const reachNm = st.wire.via.diameterNm / 2 + st.wire.clearanceNm + reference.widthNm / 2;
             for (const { points: points2 } of st.trail.slice(1)) {
               const via = { at: points2[0], reachNm, owner: st.wire.id, soft: into === softCells };
-              for (const k of cellsOf("", via.at, via.at, reachNm))
-                (viaCells.get(k) ?? viaCells.set(k, []).get(k)).push(via);
+              if (grid) grid.pushVia(via.at.xNm, via.at.yNm, reachNm, ownerOf(via.owner), via.soft);
+              else
+                for (const k of cellsOf("", via.at, via.at, reachNm))
+                  (viaCells.get(k) ?? viaCells.set(k, []).get(k)).push(via);
             }
           }
           const segments = trails ? st.trail : pathOf(st)?.segments;
           if (!segments) continue;
           for (const sg of segments)
             for (let i = 1; i < sg.points.length; i++) {
-              const seg = { a: sg.points[i - 1], b: sg.points[i], owner: st.wire.id };
-              for (const k of cellsOf(sg.layer, seg.a, seg.b)) (into.get(k) ?? into.set(k, []).get(k)).push(seg);
+              put(into, sg.layer, { a: sg.points[i - 1], b: sg.points[i], owner: st.wire.id });
             }
         }
         if (!self2.wire.pour && !processed.size) {
           for (const [owner, spoke] of keptSpokes)
             if (spoke.netId !== selfNet) {
-              const seg = { a: spoke.start, b: spoke.end, halfNm: spoke.widthNm / 2, owner };
-              for (const k of cellsOf(spoke.layer, seg.a, seg.b)) (cells.get(k) ?? cells.set(k, []).get(k)).push(seg);
+              put(cells, spoke.layer, { a: spoke.start, b: spoke.end, halfNm: spoke.widthNm / 2, owner });
             }
         }
-        for (const seg of laidSegments)
-          if (seg.net !== selfNet)
-            for (const k of cellsOf(seg.layer, seg.a, seg.b)) (cells.get(k) ?? cells.set(k, []).get(k)).push(seg);
+        for (const seg of laidSegments) if (seg.net !== selfNet) put(cells, seg.layer, seg);
+        if (grid && nativeSegments.length) grid.pushSegments(Float64Array.from(nativeSegments));
         const side5 = (p, q, r) => (q.xNm - p.xNm) * (r.yNm - p.yNm) - (q.yNm - p.yNm) * (r.xNm - p.xNm);
         const gather = (keys2, from = cells) => {
           const found = /* @__PURE__ */ new Set();
@@ -21587,7 +22285,25 @@ function createMeshWirePaths(input) {
           return found;
         };
         const counts = (seg) => weight && seg.owner !== void 0 ? weight(seg.owner) : 1;
+        const weighed = (query) => {
+          let hits = query(nativeHits);
+          if (hits > nativeHits.length) {
+            nativeHits = new Int32Array(2 * hits);
+            hits = query(nativeHits);
+          }
+          if (!weight) return hits;
+          let n = 0;
+          for (let i = 0; i < hits; i++) {
+            const o2 = nativeHits[i];
+            n += o2 < 0 ? 1 : weight(ownerIds[o2]);
+          }
+          return n;
+        };
         const crossed = (from, layer, a, b) => {
+          if (grid)
+            return weighed(
+              (out2) => grid.crossed(bucketOf(from), nativeLayer(layer), a.xNm, a.yNm, b.xNm, b.yNm, trails, out2)
+            );
           let n = 0;
           for (const seg of gather(cellsOf(layer, a, b), from))
             if (trails ? (
@@ -21598,6 +22314,10 @@ function createMeshWirePaths(input) {
           return n;
         };
         const nearIn = (from, p, reachNm) => {
+          if (grid) {
+            const own = reference.widthNm / 2, widest = widestLaid(own);
+            return weighed((out2) => grid.near(bucketOf(from), nativeLayers(), p.xNm, p.yNm, reachNm, own, widest, out2));
+          }
           {
             let n = 0;
             const own = reference.widthNm / 2, widest = Math.max(own, ...laidSegments.map((seg) => seg.halfNm));
@@ -21612,6 +22332,7 @@ function createMeshWirePaths(input) {
           }
         };
         const nearVias = (a, b) => {
+          if (grid) return grid.viaCount ? weighed((out2) => grid.nearVias(a.xNm, a.yNm, b.xNm, b.yNm, out2)) : 0;
           if (!viaCells.size) return 0;
           const x = b.xNm - a.xNm, y = b.yNm - a.yNm, len2 = x * x + y * y;
           let n = 0;
@@ -21623,12 +22344,29 @@ function createMeshWirePaths(input) {
           return n;
         };
         return {
+          ...grid ? {
+            native: {
+              grid,
+              ownerIds,
+              weight,
+              trails,
+              ...trails ? { place: (layer, a, b) => placeCost(self2.wire.id, layer, a, b) } : {}
+            }
+          } : {},
           crossings: (layer, a, b) => crossed(cells, layer, a, b) + nearVias(a, b) + (trails ? placeCost(self2.wire.id, layer, a, b) : 0),
           ...pendingApart ? {
             pendingCrossings: (layer, a, b) => crossed(pendingCells, layer, a, b),
             pendingNear: (p, reachNm) => nearIn(pendingCells, p, reachNm)
           } : {},
           softCrossings: (layer, a, b) => {
+            if (grid) {
+              let hits = grid.crossed(1, nativeLayer(layer), a.xNm, a.yNm, b.xNm, b.yNm, false, nativeHits);
+              if (hits > nativeHits.length) {
+                nativeHits = new Int32Array(2 * hits);
+                hits = grid.crossed(1, nativeLayer(layer), a.xNm, a.yNm, b.xNm, b.yNm, false, nativeHits);
+              }
+              return hits;
+            }
             let n = 0;
             for (const seg of softGather(cellsOf(layer, a, b)))
               if (side5(a, b, seg.a) * side5(a, b, seg.b) < 0 && side5(seg.a, seg.b, a) * side5(seg.a, seg.b, b) < 0) n++;
@@ -23045,7 +23783,7 @@ function buildRoutingBundles(input) {
       members.forEach((netId, k) => {
         const rule2 = classOf.get(layout.nets.find((n) => n.id === netId)?.netClassId ?? ""), pitch = rule2 ? rule2.trackWidthNm + rule2.clearanceNm : 45e4;
         const d = Math.round(pitch * (1.5 + 1.5 * k));
-        const corners = horizontal ? (() => {
+        const corners2 = horizontal ? (() => {
           const y = detour.passes === "ABOVE" ? box2.top - d : box2.bottom + d, near = outward > 0 ? box2.left - d : box2.right + d, far = outward > 0 ? box2.right + d : box2.left - d;
           return [
             { xNm: near, yNm: y },
@@ -23058,7 +23796,7 @@ function buildRoutingBundles(input) {
             { xNm: x, yNm: far }
           ];
         })();
-        viaHints[netId] = corners.map((p) => ({ xNm: Math.round(p.xNm), yNm: Math.round(p.yNm) }));
+        viaHints[netId] = corners2.map((p) => ({ xNm: Math.round(p.xNm), yNm: Math.round(p.yNm) }));
         detourHints[netId] = {
           box: box2,
           passes: detour.passes,
@@ -23295,19 +24033,24 @@ function assignBundleLayers(input) {
     const bundle = bundleOf.get(netId) ?? null, id2 = bundle ? bundle.id : `net:${netId}`;
     if (seen.has(id2) || plane.has(netId)) continue;
     seen.add(id2);
-    const netIds = bundle ? bundle.netIds : [netId], roles = netIds.map((n) => netById.get(n)?.role), wires = netIds.flatMap(wiresOf);
+    const netIds = bundle ? bundle.netIds : [netId], roles = netIds.map((n) => netById.get(n)?.role);
+    const dropOf = (id3) => {
+      if (netById.get(id3)?.role === "motor" || supplyNetCurrents(layout, registry, id3)) return void 0;
+      const rule2 = classes.get(netById.get(id3)?.netClassId ?? "");
+      return rule2 ? { diameterNm: rule2.viaDiameterNm, drillNm: rule2.viaDrillNm } : void 0;
+    };
+    const drops = netIds.map(dropOf), wires = netIds.flatMap((id3, k) => wiresOf(id3).map((w) => ({ ...w, drop: drops[k] })));
     const pads4 = padReachable(netIds), paths = /* @__PURE__ */ new Map(), lengthNm2 = /* @__PURE__ */ new Map(), vias = /* @__PURE__ */ new Map();
     const gates = /* @__PURE__ */ new Map(), completeLayers = [];
     const heavy = roles.some((r) => r === "power" || r === "motor" || r === "ground");
-    const rule2 = !bundle && !roles.includes("motor") && !supplyNetCurrents(layout, registry, netId) ? classes.get(netById.get(netId)?.netClassId ?? "") : void 0;
-    const drop = rule2 ? { diameterNm: rule2.viaDiameterNm, drillNm: rule2.viaDrillNm } : void 0;
+    const drop = drops.length > 0 && drops.every(Boolean);
     const layers = drop ? [...pads4, ...copper.filter((l) => !pads4.includes(l) && l !== "F.Cu" && l !== "B.Cu")] : pads4;
     for (const layer of layers) {
       const found = wires.map(
         (w) => wirePaths.path(
           w.from,
           w.to,
-          { widthNm: w.widthNm, clearanceNm: w.clearanceNm, ...drop && !pads4.includes(layer) ? { via: drop } : {} },
+          { widthNm: w.widthNm, clearanceNm: w.clearanceNm, ...w.drop && !pads4.includes(layer) ? { via: w.drop } : {} },
           layer,
           w.via
         )
@@ -29365,21 +30108,25 @@ function viaDetourOnLayers(input, padLayer, detourLayer) {
       return [];
     const dx = Math.abs(port.position.xNm - port.center.xNm), dy = Math.abs(port.position.yNm - port.center.yNm);
     if (dx > 1 && dy > 1 && Math.abs(dx - dy) > 1) return [];
-    const offset = Math.max(0, (rule2.viaDiameterNm - width) / 2) + 1e5;
-    const point2 = {
-      xNm: Math.round(port.position.xNm + (port.position.xNm - port.center.xNm) * offset / length7),
-      yNm: Math.round(port.position.yNm + (port.position.yNm - port.center.yNm) * offset / length7)
-    };
-    if (!legalVia(point2) || frontQuery.checkSegment({
-      netId,
-      layer: padLayer,
-      widthNm: width,
-      clearanceNm: rule2.clearanceNm,
-      start: port.center,
-      end: point2
-    }).length)
-      return [];
-    return [{ port, point: point2 }];
+    const nearest2 = Math.max(0, (rule2.viaDiameterNm - width) / 2) + 1e5, pitch = rule2.viaDiameterNm + rule2.clearanceNm;
+    return Array.from({ length: 1 + Math.max(0, input.staggeredViaSites ?? 0) }, (_, k) => nearest2 + k * pitch).flatMap(
+      (offset) => {
+        const point2 = {
+          xNm: Math.round(port.position.xNm + (port.position.xNm - port.center.xNm) * offset / length7),
+          yNm: Math.round(port.position.yNm + (port.position.yNm - port.center.yNm) * offset / length7)
+        };
+        if (!legalVia(point2) || frontQuery.checkSegment({
+          netId,
+          layer: padLayer,
+          widthNm: width,
+          clearanceNm: rule2.clearanceNm,
+          start: port.center,
+          end: point2
+        }).length)
+          return [];
+        return [{ port, point: point2 }];
+      }
+    );
   });
   const endpointOptions = (terminal, target) => {
     const viaEnds = ends(terminal, target).map((e) => ({
@@ -31049,9 +31796,12 @@ function routeLane(input, netId) {
 
 // packages/engineering-core/src/pcb/routing/topological/route/ribbonViaDetour.ts
 function routeRibbonViaDetour(input) {
+  const inner = input.innerLayer;
   const { ribbon, baseline, registry, meter } = input;
   const laneOrder = ribbonLaneOrder(ribbon.ends[0], ribbon.ends[1]);
-  if (ribbon.netIds.length < 2 || !laneOrder || baseline && baseline.tracks.length !== ribbon.netIds.length)
+  if (ribbon.netIds.length < 2 || !laneOrder && !inner || baseline && baseline.tracks.length !== ribbon.netIds.length)
+    return null;
+  if (inner && (baseline || ribbon.netIds.some((id2) => input.document.nets.find((n) => n.id === id2)?.role === "motor")))
     return null;
   if (!baseline && ribbon.netIds.some((id2) => input.document.nets.find((n) => n.id === id2)?.role === "motor"))
     return routeSplitLayerMotorRibbon(input);
@@ -31078,15 +31828,18 @@ function routeRibbonViaDetour(input) {
     if (!net || !rule2 || net.role === "motor" || baseline && !lengths.has(netId)) return null;
     const pads4 = resolvedPadObstacles(candidate, registry);
     const own = splitDuplicatePadTerminals(logicalTerminalsByNet(candidate, registry), pads4).get(netId) ?? [];
-    if (own.length !== 2) return null;
-    const branches = planTerminalBranches(candidate, registry, netId, own, rule2.trackWidthNm, meter.check);
+    const index = ribbon.netIds.indexOf(netId);
+    const onEnd = (t, k) => t.points.some((p) => p.xNm === ribbon.ends[k].pins[index]?.xNm && p.yNm === ribbon.ends[k].pins[index]?.yNm);
+    if (own.length !== 2 && !inner) return null;
+    const branches = planTerminalBranches(candidate, registry, netId, own, rule2.trackWidthNm, meter.check).filter(
+      (br) => own.length === 2 || onEnd(br.a, 0) && onEnd(br.b, 1) || onEnd(br.a, 1) && onEnd(br.b, 0)
+    );
     if (branches.length !== 1) return null;
     if ((branches[0].currentMa ?? 0) > 0 || rule2.controlledImpedance || net.differentialPair) {
-      if (base3) continue;
+      if (base3 && !inner) continue;
       return null;
     }
     const { a, b, widthNm } = branches[0];
-    const index = ribbon.netIds.indexOf(netId);
     const normalOf = (terminal) => ribbon.ends.find(
       (end) => terminal.points.some((point2) => point2.xNm === end.pins[index]?.xNm && point2.yNm === end.pins[index]?.yNm)
     )?.normal;
@@ -31101,7 +31854,7 @@ function routeRibbonViaDetour(input) {
     if (!pinA || !pinB) return null;
     const fixedA = { ...a, points: [pinA], padNumbers: [a.padNumbers[a.points.indexOf(pinA)]] };
     const fixedB = { ...b, points: [pinB], padNumbers: [b.padNumbers[b.points.indexOf(pinB)]] };
-    if (!base3 && widthNm === rule2.trackWidthNm) {
+    if (!inner && !base3 && widthNm === rule2.trackWidthNm) {
       const lane = {
         id: `${ribbon.id}-lane-${index}`,
         netIds: [netId],
@@ -31131,6 +31884,14 @@ function routeRibbonViaDetour(input) {
     ]);
     if (hasUndersideViaEnvelopes(candidate, registry, a.footprintId)) escapeNormals.delete(a.id);
     if (hasUndersideViaEnvelopes(candidate, registry, b.footprintId)) escapeNormals.delete(b.id);
+    const padOuter = inner ? ["F.Cu", "B.Cu"].find(
+      (l) => [fixedA, fixedB].every(
+        (t) => pads4.some(
+          (p) => p.footprintId === t.footprintId && p.padNumber === t.padNumbers[0] && p.layers?.includes(l)
+        )
+      )
+    ) : void 0;
+    if (inner && !padOuter) return null;
     const next = routeViaDetour({
       document: candidate,
       registry,
@@ -31144,6 +31905,7 @@ function routeRibbonViaDetour(input) {
       deadlineMs: input.deadlineMs,
       escapeNormals,
       id: `ribbon-via-${netId}`,
+      ...inner ? { layerPairs: [[padOuter, inner]], staggeredViaSites: ribbon.netIds.length - 1 } : {},
       maxLengthNm: base3 ? lengths.get(netId) - 1e6 : rule2.maximumLengthNm ?? Infinity
     });
     if (!next || base3 && next.lengthNm + next.vias.length * 1e6 >= originalLength(base3)) {
@@ -31157,7 +31919,7 @@ function routeRibbonViaDetour(input) {
   if (!vias.length)
     return baseline ? null : { tracks, vias, lengthNm: tracks.reduce((n, t) => n + originalLength(t), 0) };
   let selected = tracks;
-  if (performance.now() + 1e3 < input.deadlineMs) {
+  if (laneOrder && performance.now() + 1e3 < input.deadlineMs) {
     try {
       const improved = refineBundleWithRepulsion({
         document: input.document,
@@ -33497,7 +34259,51 @@ function routeBoardWithStrings(input, inputRegistry, options = {}) {
                 tracks: output.tracks.filter((t) => !ribbonOf.has(t.netId) || ribbon.netIds.includes(t.netId)),
                 vias: output.vias.filter((v) => !ribbonOf.has(v.netId) || ribbon.netIds.includes(v.netId))
               };
-              laid = layRibbon({
+              const ribbonInner = preferred[0] && !isOuterLayer(preferred[0]) ? preferred[0] : null;
+              const reachesInner = ribbonInner && ribbon.ends.every(
+                (end) => end.pins.every(
+                  (pin) => pads4.some(
+                    (p) => p.position.xNm === pin.xNm && p.position.yNm === pin.yNm && p.layers?.includes(ribbonInner)
+                  )
+                )
+              );
+              let innerLaid = null;
+              if (ribbonInner && !reachesInner && canChangeLayers) {
+                try {
+                  innerLaid = routeRibbonViaDetour({
+                    ribbon,
+                    baseline: null,
+                    document: view,
+                    registry,
+                    meter,
+                    innerLayer: ribbonInner,
+                    deadlineMs: Math.min(started + maximumTime, performance.now() + 3e4)
+                  });
+                } catch (error) {
+                  if (!(error instanceof BranchBudgetFailure)) throw error;
+                  closeStep();
+                }
+              }
+              laid = innerLaid ? {
+                layer: ribbonInner,
+                meshSha256: "",
+                padNumbers: new Map(
+                  ribbon.netIds.map((id2, i) => [
+                    id2,
+                    ribbon.ends.map(
+                      (end) => pads4.find(
+                        (p) => p.netId === id2 && p.position.xNm === end.pins[i]?.xNm && p.position.yNm === end.pins[i]?.yNm
+                      )?.padNumber ?? ""
+                    )
+                  ])
+                ),
+                tracks: innerLaid.tracks,
+                vias: innerLaid.vias,
+                viaAlternative: true,
+                attempts: [
+                  `bundle-inner:${ribbonInner}:${innerLaid.vias.length}-via:${Math.round(innerLaid.lengthNm / 1e6)}mm`
+                ]
+              } : layRibbon({
                 ribbon,
                 layers: [...preferred, ...defaultLayers.filter((l) => !preferred.includes(l))],
                 output: view,
@@ -33509,7 +34315,7 @@ function routeBoardWithStrings(input, inputRegistry, options = {}) {
               });
               const baseline = "tracks" in laid ? laid : null;
               try {
-                const alternative = routeRibbonViaDetour({
+                const alternative = innerLaid ? null : routeRibbonViaDetour({
                   ribbon,
                   baseline,
                   document: view,
@@ -34788,7 +35594,7 @@ function notchAntennaClearances(polygon, document2, registry) {
   const left = Math.max(r.left, plane.left), right = Math.min(r.right, plane.right);
   const top = Math.max(r.top, plane.top), bottom = Math.min(r.bottom, plane.bottom);
   if (left <= plane.left && right >= plane.right || top <= plane.top && bottom >= plane.bottom) return polygon;
-  const corners = [
+  const corners2 = [
     { xNm: plane.left, yNm: plane.top },
     { xNm: plane.right, yNm: plane.top },
     { xNm: plane.right, yNm: plane.bottom },
@@ -34797,32 +35603,32 @@ function notchAntennaClearances(polygon, document2, registry) {
   let notched = null;
   if (top <= plane.top)
     notched = [
-      corners[0],
+      corners2[0],
       { xNm: left, yNm: plane.top },
       { xNm: left, yNm: bottom },
       { xNm: right, yNm: bottom },
       { xNm: right, yNm: plane.top },
-      corners[1],
-      corners[2],
-      corners[3]
+      corners2[1],
+      corners2[2],
+      corners2[3]
     ];
   else if (bottom >= plane.bottom)
     notched = [
-      corners[0],
-      corners[1],
-      corners[2],
+      corners2[0],
+      corners2[1],
+      corners2[2],
       { xNm: right, yNm: plane.bottom },
       { xNm: right, yNm: top },
       { xNm: left, yNm: top },
       { xNm: left, yNm: plane.bottom },
-      corners[3]
+      corners2[3]
     ];
   else if (left <= plane.left)
     notched = [
-      corners[0],
-      corners[1],
-      corners[2],
-      corners[3],
+      corners2[0],
+      corners2[1],
+      corners2[2],
+      corners2[3],
       { xNm: plane.left, yNm: bottom },
       { xNm: right, yNm: bottom },
       { xNm: right, yNm: top },
@@ -34830,14 +35636,14 @@ function notchAntennaClearances(polygon, document2, registry) {
     ];
   else if (right >= plane.right)
     notched = [
-      corners[0],
-      corners[1],
+      corners2[0],
+      corners2[1],
       { xNm: plane.right, yNm: top },
       { xNm: left, yNm: top },
       { xNm: left, yNm: bottom },
       { xNm: plane.right, yNm: bottom },
-      corners[2],
-      corners[3]
+      corners2[2],
+      corners2[3]
     ];
   if (!notched) return polygon;
   return notched.filter((point2, index) => {
@@ -39634,8 +40440,8 @@ function kicadBoardToLayout(board, options) {
   if (board.edges.length && holdsBoard) {
     const shape2 = boardShapeOf(board.edges);
     if ("error" in shape2) throw new Error(shape2.error);
-    const corners = new Set(layout.board.outline.map((p) => `${p.xNm}:${p.yNm}`));
-    if (shape2.outline.length !== 4 || !shape2.outline.every((p) => corners.has(`${p.xNm}:${p.yNm}`)))
+    const corners2 = new Set(layout.board.outline.map((p) => `${p.xNm}:${p.yNm}`));
+    if (shape2.outline.length !== 4 || !shape2.outline.every((p) => corners2.has(`${p.xNm}:${p.yNm}`)))
       layout.board.outline = shape2.outline;
     cutouts = shape2.cutouts;
   }
@@ -39875,7 +40681,7 @@ function kicadBoardToLayout(board, options) {
     const margin = t.thicknessNm / 2 + (t.knockout ? Math.max(t.thicknessNm, t.sizeYNm / 9) : 0);
     const width = t.text.length * t.sizeXNm + 2 * margin, height = t.sizeYNm * 1.4 + 2 * margin;
     const left = t.justify === "left" ? -margin : t.justify === "right" ? -width + margin : -width / 2;
-    const corners = [
+    const corners2 = [
       [left, -height / 2],
       [left + width, -height / 2],
       [left + width, height / 2],
@@ -39886,7 +40692,7 @@ function kicadBoardToLayout(board, options) {
       id: `kicad-text-${index}`,
       origin: "manual",
       layers: [t.layer],
-      polygon: corners.map(([x, y]) => ({
+      polygon: corners2.map(([x, y]) => ({
         xNm: Math.round(t.xNm + x * c - y * s),
         yNm: Math.round(t.yNm + x * s + y * c)
       })),
@@ -44525,17 +45331,17 @@ function localBox(fp, pads4, holeClearanceNm) {
   return { x0: Math.min(...xs) - grow, y0: Math.min(...ys) - grow, x1: Math.max(...xs) + grow, y1: Math.max(...ys) + grow };
 }
 function placedBox(local, at, deg) {
-  const corners = [
+  const corners2 = [
     [local.x0, local.y0],
     [local.x1, local.y0],
     [local.x1, local.y1],
     [local.x0, local.y1]
   ].map(([x, y]) => rotate3(x, y, deg));
   return {
-    x0: at.xNm + Math.min(...corners.map((c) => c.x)),
-    y0: at.yNm + Math.min(...corners.map((c) => c.y)),
-    x1: at.xNm + Math.max(...corners.map((c) => c.x)),
-    y1: at.yNm + Math.max(...corners.map((c) => c.y))
+    x0: at.xNm + Math.min(...corners2.map((c) => c.x)),
+    y0: at.yNm + Math.min(...corners2.map((c) => c.y)),
+    x1: at.xNm + Math.max(...corners2.map((c) => c.x)),
+    y1: at.yNm + Math.max(...corners2.map((c) => c.y))
   };
 }
 var overlaps2 = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -44587,7 +45393,7 @@ async function stagedPlacement(input) {
     board.footprints.map((f) => {
       const own = localBox(f, padsOf.get(f.uuid) ?? [], rules.holeClearanceNm), given = input.outlines?.get(f.uuid.toLowerCase()) ?? input.outlines?.get(f.uuid);
       if (!given) return [f.uuid, own];
-      const corners = [
+      const corners2 = [
         [given.x0, given.y0],
         [given.x1, given.y0],
         [given.x1, given.y1],
@@ -44596,10 +45402,10 @@ async function stagedPlacement(input) {
       return [
         f.uuid,
         {
-          x0: Math.min(own.x0, ...corners.map((c) => c.x)),
-          y0: Math.min(own.y0, ...corners.map((c) => c.y)),
-          x1: Math.max(own.x1, ...corners.map((c) => c.x)),
-          y1: Math.max(own.y1, ...corners.map((c) => c.y))
+          x0: Math.min(own.x0, ...corners2.map((c) => c.x)),
+          y0: Math.min(own.y0, ...corners2.map((c) => c.y)),
+          x1: Math.max(own.x1, ...corners2.map((c) => c.x)),
+          y1: Math.max(own.y1, ...corners2.map((c) => c.y))
         }
       ];
     })
@@ -44999,15 +45805,15 @@ async function stagedPlacement(input) {
     if (![0, 90, 180, 270].includes(at.rotationDeg) || !Number.isFinite(at.xNm) || !Number.isFinite(at.yNm))
       return "position must be finite mm and rotation one of 0, 90, 180, 270";
     const box2 = placedBox(local.get(partId), at, at.rotationDeg);
-    const corners = [
+    const corners2 = [
       [box2.x0, box2.y0],
       [box2.x1, box2.y0],
       [box2.x1, box2.y1],
       [box2.x0, box2.y1]
     ];
-    if (corners.some(([x, y]) => !inside(shape2.outline, x, y)))
+    if (corners2.some(([x, y]) => !inside(shape2.outline, x, y)))
       return `box ${JSON.stringify(boxMm(box2))} leaves the board outline`;
-    if (shape2.cutouts.some((c) => corners.some(([x, y]) => inside(c, x, y) && !onEdge(c, x, y))))
+    if (shape2.cutouts.some((c) => corners2.some(([x, y]) => inside(c, x, y) && !onEdge(c, x, y))))
       return `box ${JSON.stringify(boxMm(box2))} lies in a board cutout`;
     for (const p of padsOf.get(partId) ?? []) {
       if (!p.copperLayers.length) continue;
